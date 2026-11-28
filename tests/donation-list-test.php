@@ -7,6 +7,7 @@
  * "Bitcoin Crowdfunding". It used to also require metadata.referralCode = D19833, which the
  * plugin has not sent since 1.2.0 (the referral code is a top-level invoice field and the API
  * does not copy it into the metadata), so the page was always empty.
+ * For BTCPay the invoice link must go to the merchant's own BTCPay Server.
  * The API is faked with pre_http_request, with list rows shaped like Coinsnap's; nothing leaves
  * the site. Settings are replaced through a pre_option filter only (never written).
  */
@@ -14,7 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$GLOBALS['t_fail'] = 0;
+$GLOBALS['t_fail']     = 0;
+$GLOBALS['t_provider'] = 'coinsnap';
 $GLOBALS['t_list'] = array( 200, array() );
 function t_ok( $name, $cond ) {
 	echo ( $cond ? 'PASS ' : 'FAIL ' ) . $name . "\n";
@@ -35,10 +37,10 @@ function t_page() {
 }
 
 add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_options', function () {
-	return array( 'provider' => 'coinsnap', 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1', 'btcpay_url' => '', 'btcpay_store_id' => '', 'btcpay_api_key' => '' );
+	return array( 'provider' => $GLOBALS['t_provider'], 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1', 'btcpay_url' => 'https://btc.test/', 'btcpay_store_id' => 'STORE2', 'btcpay_api_key' => 'test-key' );
 } );
 add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
-	$code = 'https://app.coinsnap.io/api/v1/stores/STORE1/invoices' === $url ? $GLOBALS['t_list'][0] : 404;
+	$code = in_array( $url, array( 'https://app.coinsnap.io/api/v1/stores/STORE1/invoices', 'https://btc.test//api/v1/stores/STORE2/invoices', 'https://btc.test/api/v1/stores/STORE2/invoices' ), true ) ? $GLOBALS['t_list'][0] : 404;
 	$body = 200 === $code || 404 === $GLOBALS['t_list'][0] ? $GLOBALS['t_list'][1] : array();
 	return array( 'response' => array( 'code' => $code, 'message' => '' ), 'body' => wp_json_encode( $body ), 'headers' => new WpOrg\Requests\Utility\CaseInsensitiveDictionary( array() ), 'cookies' => array() );
 }, 10, 3 );
@@ -65,6 +67,17 @@ t_ok( "another plugin's invoices and invoices without metadata are not listed", 
 // A store without invoices: Coinsnap answers 404 {"message":"No invoices found."}.
 $GLOBALS['t_list'] = array( 404, array( 'message' => 'No invoices found.' ) );
 t_ok( 'empty store shows "No donations found."', false !== strpos( t_page(), 'No donations found.' ) );
+
+// BTCPay: the invoice link goes to the merchant's own server.
+$GLOBALS['t_provider'] = 'btcpay';
+$GLOBALS['t_list']     = array( 200, array( array(
+	'id' => 'BTCPAYinv1', 'status' => 'Settled', 'amount' => '12.50', 'currency' => 'EUR', 'createdTime' => 1795000200,
+	'metadata' => array( 'type' => 'Bitcoin Crowdfunding', 'crowdfundName' => 'Save the bees', 'orderNumber' => 'Donated for Crowdfunding' ),
+) ) );
+$html = t_page();
+t_ok( 'btcpay: the settled invoice is listed', false !== strpos( $html, 'BTCPAYinv1' ) );
+t_ok( "btcpay: the invoice link goes to the merchant's BTCPay Server", false !== strpos( $html, 'href="https://btc.test/invoices/BTCPAYinv1"' ) );
+t_ok( 'btcpay: no link to another BTCPay Server', false === strpos( $html, 'btcpay.coincharge.io' ) );
 
 echo $GLOBALS['t_fail'] ? $GLOBALS['t_fail'] . " failed\n" : "all passed\n";
 if ( $GLOBALS['t_fail'] ) {

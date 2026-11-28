@@ -136,7 +136,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Donation_List {
 		$provider = $options['provider'];
 		$isBtcpay = $provider === 'btcpay';
 		$href = ($isBtcpay)
-			? "https://btcpay.coincharge.io/invoices/" . esc_html($invoice_id)
+			? rtrim((string) ($options['btcpay_url'] ?? ''), '/') . '/invoices/' . rawurlencode((string) $invoice_id)
 			: "https://app.coinsnap.io/td/" . esc_html($invoice_id);
 		$message = isset($donation['metadata']['orderNumber']) ? $donation['metadata']['orderNumber'] : '';
 		$message = strlen($message) > 150 ? substr($message, 0, 150) . ' ...' : $message;
