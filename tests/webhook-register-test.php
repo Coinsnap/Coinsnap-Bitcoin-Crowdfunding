@@ -5,7 +5,9 @@
  *
  * Coinsnap answers GET /stores/{id}/webhooks with 400 {"message":"No webhooks found."} when the
  * store has no webhook yet (a new store). That is an empty list: the plugin must go on and create
- * its webhook. Real API errors (401, 5xx, network) must still never create one.
+ * its webhook. Real API errors (401, 5xx, network, any other 400) must still never create one.
+ * When the API refuses, its own reason is kept for the admin (plain text, capped) and logged with
+ * the HTTP status; the API key and the webhook secret are never logged.
  * The API is faked with pre_http_request; nothing leaves the site. Settings and the webhook
  * secrets are replaced through option filters only (never written).
  */
@@ -17,6 +19,7 @@ $GLOBALS['t_fail']    = 0;
 $GLOBALS['t_secrets'] = array();
 $GLOBALS['t_list']    = array( 400, array( 'message' => 'No webhooks found.' ) );
 $GLOBALS['t_calls']   = array();
+$GLOBALS['t_post']    = null; // null: accept; array( code, body ): refuse
 function t_ok( $name, $cond ) {
 	echo ( $cond ? 'PASS ' : 'FAIL ' ) . $name . "\n";
 	$GLOBALS['t_fail'] += $cond ? 0 : 1;
@@ -48,11 +51,24 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	if ( 'GET' === $method ) {
 		return t_resp( $GLOBALS['t_list'][0], $GLOBALS['t_list'][1] );
 	}
+	if ( 'POST' === $method && null !== $GLOBALS['t_post'] ) {
+		return t_resp( $GLOBALS['t_post'][0], $GLOBALS['t_post'][1] );
+	}
 	if ( 'POST' === $method ) {
 		return t_resp( 200, array( 'id' => '101', 'secret' => $body['secret'], 'url' => $body['url'], 'events' => $body['events'] ) );
 	}
 	return t_resp( 200, array( 'id' => '55', 'enabled' => 1, 'url' => $body['url'], 'events' => $body['events'] ) );
 }, 10, 3 );
+
+// The failure reason is a transient and the log goes to a file of its own: both put back at the end.
+$t_saved_error = get_transient( 'coinsnap_bitcoin_crowdfunding_webhook_error' );
+$t_log         = tempnam( sys_get_temp_dir(), 'cflog' );
+$t_old_log     = ini_set( 'error_log', $t_log );
+register_shutdown_function( function () use ( $t_saved_error, $t_log, $t_old_log ) {
+	false === $t_saved_error ? delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_error' ) : set_transient( 'coinsnap_bitcoin_crowdfunding_webhook_error', $t_saved_error, DAY_IN_SECONDS );
+	ini_set( 'error_log', (string) $t_old_log );
+	@unlink( $t_log );
+} );
 
 $sec = 'Coinsnap_Bitcoin_Crowdfunding_Security';
 $url = $sec::webhook_url();
@@ -70,7 +86,7 @@ t_ok( 'new store: the secret sent is the secret stored, status reads connected',
 	1 === count( $w ) && '' !== $sec::get_secret( $sec::config() ) && $sec::get_secret( $sec::config() ) === ( $w[0][2]['secret'] ?? null ) );
 
 // 2. API errors are still not "no webhook".
-foreach ( array( array( 401, array( 'message' => 'Unauthorized' ) ), array( 500, array( 'error' => 'x' ) ), array( 429, array( 'message' => 'Too many' ) ), array( 200, 'not a list' ) ) as $case ) {
+foreach ( array( array( 401, array( 'message' => 'Unauthorized' ) ), array( 400, array( 'message' => 'Store ID is required.' ) ), array( 500, array( 'error' => 'x' ) ), array( 429, array( 'message' => 'Too many' ) ), array( 200, 'not a list' ) ) as $case ) {
 	$GLOBALS['t_secrets'] = array();
 	$GLOBALS['t_calls']   = array();
 	$GLOBALS['t_list']    = $case;
@@ -86,6 +102,43 @@ $GLOBALS['t_list']    = array( 200, array( array( 'id' => '55', 'enabled' => 1, 
 $ok                   = $sec::register_webhook();
 $w                    = $writes();
 t_ok( 'existing webhook: updated with PUT /webhooks/55, no POST', true === $ok && 1 === count( $w ) && 'PUT' === $w[0][0] && '/webhooks/55' === $w[0][1] );
+
+// 4. The API refuses the webhook: its reason is kept for the admin and logged, secrets are not.
+$refusals = array(
+	array( 400, array( 'message' => 'Webhook URL must be a valid HTTPS URL.', 'field' => 'url' ), 'Webhook URL must be a valid HTTPS URL.' ),
+	array( 403, array( 'message' => 'This store has reached its webhook limit. Please contact support to raise it.' ), 'This store has reached its webhook limit. Please contact support to raise it.' ),
+	array( 400, array( 'errors' => array( array( 'message' => "Webhook couldn't be created." ) ) ), "Webhook couldn't be created." ),
+	array( 400, array( 'message' => '<script>alert(1)</script><b>Bad</b> ' . str_repeat( 'x', 400 ) ), null ),
+	array( 502, 'gateway down', 'HTTP 502' ),
+);
+foreach ( $refusals as $i => $case ) {
+	$GLOBALS['t_secrets'] = array();
+	$GLOBALS['t_calls']   = array();
+	$GLOBALS['t_list']    = array( 400, array( 'message' => 'No webhooks found.' ) );
+	$GLOBALS['t_post']    = array( $case[0], $case[1] );
+	file_put_contents( $t_log, '' );
+	$ok     = $sec::register_webhook();
+	$reason = method_exists( $sec, 'webhook_error' ) ? $sec::webhook_error() : null;
+	$w      = $writes();
+	$log    = (string) file_get_contents( $t_log );
+	if ( null !== $case[2] ) {
+		t_ok( "refused with {$case[0]}: not connected, the admin gets \"{$case[2]}\"", false === $ok && '' === $sec::get_secret( $sec::config() ) && $case[2] === $reason );
+	} else {
+		t_ok( 'refused with markup and a very long message: plain text, at most 200 characters',
+			false === $ok && is_string( $reason ) && '' !== $reason && mb_strlen( $reason ) <= 200 && false === strpos( $reason, '<' ) );
+	}
+	if ( 0 === $i ) {
+		t_ok( 'refusal is logged with the HTTP status and the reason', false !== strpos( $log, 'status=400' ) && false !== strpos( $log, 'Webhook URL must be a valid HTTPS URL.' ) );
+		t_ok( 'the log has neither the API key nor the webhook secret', false === strpos( $log, 'test-key' ) && isset( $w[0][2]['secret'] ) && false === strpos( $log, $w[0][2]['secret'] ) );
+	}
+}
+$GLOBALS['t_secrets'] = array();
+$GLOBALS['t_list']    = array( 403, array( 'message' => 'Forbidden for this key' ) );
+$GLOBALS['t_post']    = null;
+$sec::register_webhook();
+t_ok( 'a refused list call keeps its reason too', method_exists( $sec, 'webhook_error' ) && 'Forbidden for this key' === $sec::webhook_error() );
+$GLOBALS['t_list'] = array( 400, array( 'message' => 'No webhooks found.' ) );
+t_ok( 'a later success clears the reason', true === $sec::register_webhook() && '' === $sec::webhook_error() );
 
 echo $GLOBALS['t_fail'] ? $GLOBALS['t_fail'] . " failed\n" : "all passed\n";
 if ( $GLOBALS['t_fail'] ) {

@@ -167,10 +167,14 @@ class Coinsnap_Bitcoin_Crowdfunding
             return;
         }
         $url = wp_nonce_url(admin_url('admin-post.php?action=coinsnap_bitcoin_crowdfunding_register_webhook'), 'coinsnap_bitcoin_crowdfunding_register_webhook');
-        printf('<div class="notice notice-warning"><p>%s <a class="button" href="%s">%s</a></p></div>',
+        $reason = Coinsnap_Bitcoin_Crowdfunding_Security::webhook_error();
+        printf('<div class="notice notice-warning"><p>%s <a class="button" href="%s">%s</a></p>%s</div>',
             esc_html__('Bitcoin Crowdfunding: donations are not confirmed until the webhook is connected.', 'coinsnap-bitcoin-crowdfunding'),
             esc_url($url),
-            esc_html__('Connect webhook', 'coinsnap-bitcoin-crowdfunding'));
+            esc_html__('Connect webhook', 'coinsnap-bitcoin-crowdfunding'),
+            $reason === '' ? '' : '<p>' . esc_html(sprintf(
+                /* translators: %s: reason given by the payment provider */
+                __('The payment provider refused the webhook: %s', 'coinsnap-bitcoin-crowdfunding'), $reason)) . '</p>');
     }
 
     /** A text field from the POST body. FILTER_SANITIZE_STRING is deprecated since PHP 8.1. */
@@ -289,7 +293,7 @@ class Coinsnap_Bitcoin_Crowdfunding
                     }
                 }
             }
-            catch (\Exception $e) {
+            catch (\Throwable $e) {
                 $response = [
                         'result' => false,
                         'message' => __('Coinsnap Bitcoin Crowdfunding: API connection is not established', 'coinsnap-bitcoin-crowdfunding')
@@ -330,11 +334,15 @@ class Coinsnap_Bitcoin_Crowdfunding
                     $webhookText = $hasWebhook
                         ? __('Webhook: connected', 'coinsnap-bitcoin-crowdfunding')
                         : __('Webhook: not connected', 'coinsnap-bitcoin-crowdfunding');
+                    $webhookError = $hasWebhook ? '' : Coinsnap_Bitcoin_Crowdfunding_Security::webhook_error();
+                    if ($webhookError !== '') {
+                        $webhookText .= ' (' . esc_html($webhookError) . ')';
+                    }
                     $response = ['result' => $hasWebhook,'message' => $_message_connected.' ('.$connectionData.'). '.$webhookText];
                     $this->sendJsonResponse($response);
                 }
             }
-            catch (\Exception $e) {
+            catch (\Throwable $e) {
                 $response['message'] =  __('Coinsnap Bitcoin Crowdfunding: API connection is not established', 'coinsnap-bitcoin-crowdfunding');
             }
 
