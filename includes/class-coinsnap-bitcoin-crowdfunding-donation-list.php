@@ -36,8 +36,8 @@ class Coinsnap_Bitcoin_Crowdfunding_Donation_List {
 			return [];
 		}
 		$filtered_invoices = array_filter($invoices, function ($invoice) {
-			return isset($invoice['metadata']['referralCode'])
-				&& $invoice['metadata']['referralCode'] === "D19833"
+			// The referral code is a top-level invoice field and is not in the metadata.
+			return isset($invoice['metadata']['type'], $invoice['status'])
 				&& $invoice['status'] === 'Settled'
 				&& $invoice['metadata']['type'] === 'Bitcoin Crowdfunding';
 		});
@@ -136,7 +136,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Donation_List {
 		$provider = $options['provider'];
 		$isBtcpay = $provider === 'btcpay';
 		$href = ($isBtcpay)
-			? "https://btcpay.coincharge.io/invoices/" . esc_html($invoice_id)
+			? rtrim((string) ($options['btcpay_url'] ?? ''), '/') . '/invoices/' . rawurlencode((string) $invoice_id)
 			: "https://app.coinsnap.io/td/" . esc_html($invoice_id);
 		$message = isset($donation['metadata']['orderNumber']) ? $donation['metadata']['orderNumber'] : '';
 		$message = strlen($message) > 150 ? substr($message, 0, 150) . ' ...' : $message;
