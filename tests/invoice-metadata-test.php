@@ -7,7 +7,8 @@
  * route, captures the
  * create-invoice request (orderId, metadata), then sends a signed Settled webhook and checks the
  * donation is counted once. The API is faked with pre_http_request; nothing leaves the site.
- * It overwrites this plugin's settings and webhook secrets: never run it on a real site.
+ * The plugin's settings and webhook secrets are replaced through pre_option filters only (never
+ * written), and everything the test creates is deleted at the end.
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -16,6 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 $GLOBALS['t_fail']     = 0;
 $GLOBALS['t_sent']     = null;
 $GLOBALS['t_invoices'] = array();
+$GLOBALS['t_provider'] = 'coinsnap';
+$GLOBALS['t_created']  = array( 'posts' => array(), 'invoices' => array() );
 function t_ok( $name, $cond ) {
 	echo ( $cond ? 'PASS ' : 'FAIL ' ) . $name . "\n";
 	$GLOBALS['t_fail'] += $cond ? 0 : 1;
@@ -53,10 +56,36 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	return new WP_Error( 'http_request_failed', 'offline test' );
 }, 10, 3 );
 
+// Settings and webhook secret for this run only.
+add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_options', function () {
+	return array(
+		'provider' => $GLOBALS['t_provider'], 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1',
+		'btcpay_url' => 'https://btc.test', 'btcpay_api_key' => 'test-key', 'btcpay_store_id' => 'STORE2',
+	);
+} );
+add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook_secrets', function () {
+	return array( 'coinsnap:STORE1' => array( 'secret' => 'test-secret-coinsnap', 'webhook_id' => 'wh' ), 'btcpay:STORE2' => array( 'secret' => 'test-secret-btcpay', 'webhook_id' => 'wh' ) );
+} );
+
+// Delete what the test made, whatever happens.
+register_shutdown_function( function () {
+	global $wpdb;
+	foreach ( $GLOBALS['t_created']['invoices'] as $inv ) {
+		$wpdb->delete( $wpdb->prefix . 'crowdfunding_payments', array( 'payment_id' => $inv ) );
+		foreach ( get_posts( array( 'post_type' => 'coinsnap-cf-donors', 'post_status' => 'any', 'meta_key' => '_coinsnap_bitcoin_crowdfunding_payment_id', 'meta_value' => $inv, 'fields' => 'ids' ) ) as $p ) {
+			wp_delete_post( $p, true );
+		}
+	}
+	foreach ( $GLOBALS['t_created']['posts'] as $p ) {
+		wp_delete_post( $p, true );
+	}
+} );
+
 global $wpdb;
 $table = $wpdb->prefix . 'crowdfunding_payments';
 
 $cf_id = wp_insert_post( array( 'post_type' => 'coinsnap-cfs', 'post_status' => 'publish', 'post_title' => 'Hackerspace\'s new roof' ) );
+$GLOBALS['t_created']['posts'][] = $cf_id;
 foreach ( array(
 	'active' => '1', 'collect_donor_info' => '1', 'shoutout' => '1',
 	'first_name_visibility' => 'optional', 'last_name_visibility' => 'optional', 'email_visibility' => 'optional',
@@ -66,16 +95,7 @@ foreach ( array(
 }
 
 foreach ( array( 'coinsnap', 'btcpay' ) as $provider ) {
-	$store = 'btcpay' === $provider ? 'STORE2' : 'STORE1';
-	update_option( 'coinsnap_bitcoin_crowdfunding_options', array(
-		'provider'          => $provider,
-		'coinsnap_api_key'  => 'test-key',
-		'coinsnap_store_id' => 'STORE1',
-		'btcpay_url'        => 'https://btc.test',
-		'btcpay_api_key'    => 'test-key',
-		'btcpay_store_id'   => 'STORE2',
-	) );
-	update_option( 'coinsnap_bitcoin_crowdfunding_webhook_secrets', array( "$provider:$store" => array( 'secret' => "test-secret-$provider", 'webhook_id' => 'wh' ) ) );
+	$GLOBALS['t_provider'] = $provider;
 	$GLOBALS['t_sent'] = null;
 
 	$req = new WP_REST_Request( 'POST', '/coinsnap-bitcoin-crowdfunding/v1/invoice' );
@@ -88,6 +108,9 @@ foreach ( array( 'coinsnap', 'btcpay' ) as $provider ) {
 	) ) );
 	$res = rest_do_request( $req );
 	$inv = (string) ( $res->get_data()['id'] ?? '' );
+	if ( '' !== $inv ) {
+		$GLOBALS['t_created']['invoices'][] = $inv;
+	}
 	t_ok( "$provider: invoice created", 200 === $res->get_status() && '' !== $inv );
 
 	$sent = is_array( $GLOBALS['t_sent'] ) ? $GLOBALS['t_sent'] : array();
