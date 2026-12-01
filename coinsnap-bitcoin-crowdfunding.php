@@ -3,7 +3,7 @@
  * Plugin Name:        Coinsnap Bitcoin Crowdfunding
  * Plugin URI:         https://coinsnap.io/wp-plugins/wp-bitcoin-crowdfunding/
  * Description:        Easy Bitcoin crowdfundings on a WordPress website
- * Version:            1.2.0
+ * Version:            1.2.1
  * Author:             Coinsnap
  * Author URI:         https://coinsnap.io/
  * Text Domain:        coinsnap-bitcoin-crowdfunding
@@ -21,7 +21,7 @@ if ( ! defined( 'COINSNAP_BITCOIN_CROWDFUNDING_REFERRAL_CODE' ) ) {
     define( 'COINSNAP_BITCOIN_CROWDFUNDING_REFERRAL_CODE', 'D2SXIW' );
 }
 if ( ! defined( 'COINSNAP_BITCOIN_CROWDFUNDING_VERSION' ) ) {
-    define( 'COINSNAP_BITCOIN_CROWDFUNDING_VERSION', '1.2.0' );
+    define( 'COINSNAP_BITCOIN_CROWDFUNDING_VERSION', '1.2.1' );
 }
 if ( ! defined( 'COINSNAP_BITCOIN_CROWDFUNDING_PHP_VERSION' ) ) {
     define( 'COINSNAP_BITCOIN_CROWDFUNDING_PHP_VERSION', '8.0' );

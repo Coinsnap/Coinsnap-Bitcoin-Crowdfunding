@@ -4,7 +4,7 @@ Contributors: coinsnap
 Tags: bitcoin, lightning, crowdfunding, fundraising, btcpay
 Tested up to: 6.9.4
 Requires PHP: 8.0
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPL2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -216,3 +216,18 @@ No. Coinsnap follows a non-custodial / self-custody approach and does not hold m
 * Update: Currency exchange rate calculation and display.
 * Update: Donor's form interface.
 * Compatibility with Wordpress 6.9.1 is tested.
+
+= 1.2.1 :: 2026-12-01 =
+* Security: A donation is counted once, and only after Coinsnap or BTCPay Server confirms that the invoice is paid with the exact amount. The API key and store ID are no longer sent to the visitor's browser, and the webhook secret can no longer be read from outside.
+* Security: API keys are shown masked in the settings (leave the field empty to keep the saved key). The BTCPay Server setup asks for fewer permissions.
+* Update: After this update the webhook has to be connected once. An admin notice with a "Connect webhook" button appears; saving the settings also connects it.
+* Update: Duplicate donation records created by repeated webhooks are removed during the update, so the "raised" amount of a campaign can become lower.
+* Update: Invoices carry the pledge details and the donor fields filled in on the form, so payments are easier to match in Coinsnap or BTCPay Server.
+* Update: When the payment server refuses the webhook, the admin notice and the connection status show its reason (for example, that the site must be reachable over HTTPS). When it refuses a donation (for example, an amount that is too small), the supporter sees the reason.
+* Fixed: On a new Coinsnap store that has no webhook yet, the settings showed "Webhook: not connected" and the webhook was never created.
+* Fixed: The Donations page was always empty. It now lists the paid crowdfunding invoices, and BTCPay invoice links open the merchant's own BTCPay Server.
+* Fixed: On a store without Lightning the payment popup showed an empty QR code and the wallet opened with 0 sats. It now shows the on-chain QR code with the amount and an "Open checkout" link.
+* Fixed: A paid donation is confirmed also when no webhook arrives.
+* Fixed: Exchange rates are cached for 10 minutes. When the rates service is unavailable, the last known rates are used, amounts in SATS still work, and readable messages are shown.
+* Fixed: The Donate button could stay disabled when PHP notices were displayed on the site.
+* Fixed: An unexpected error during the connection check now gives "API connection is not established" instead of a critical error page.
