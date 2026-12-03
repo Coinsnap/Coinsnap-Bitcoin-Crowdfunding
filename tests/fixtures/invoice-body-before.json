@@ -1,0 +1,1561 @@
+{
+ "about": "What Coinsnap Bitcoin Crowdfunding 1.2.1 (main at a8722c3) sends to the payment provider when a visitor starts a donation, and the JSON its REST route POST coinsnap-bitcoin-crowdfunding/v1/invoice returns to the browser. Recorded 2026-12-03 over HTTP in a throwaway WordPress 7.1.5 / PHP 8.3 with the provider answered by the replies in tests/parity-test.php (p_fake_provider). Compared by tests/parity-test.php.",
+ "placeholders": {
+  "<orderId>": "CRFN_ + 16 hex characters, generated per invoice",
+  "<invoiceId>": "the invoice ID the provider returned (parity + 12 characters in the test)",
+  "<crowdfundingId>": "the campaign post ID",
+  "<version>": "the plugin version from its header",
+  "<host>": "the provider host (app.coinsnap.io / the BTCPay URL from the settings)",
+  "<storeId>": "the configured store ID"
+ },
+ "cases": [
+  {
+   "id": "coinsnap-full-donor-shoutout",
+   "provider": "coinsnap",
+   "what": "Every field the popup offers: donor data (first name mandatory, the rest optional), address, a named custom field, public name and message. Title with an apostrophe and an ampersand.",
+   "campaign": {
+    "title": "Hackerspace's new roof & more",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "1",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "1",
+     "_coinsnap_bitcoin_crowdfunding_first_name_visibility": "mandatory",
+     "_coinsnap_bitcoin_crowdfunding_last_name_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_email_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_address_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_name": "Company"
+    }
+   },
+   "input_json": "{\"first_name\":\"Jane\",\"last_name\":\"Doe\",\"email\":\"jane.doe@example.test\",\"street\":\"Main Street\",\"house_number\":\"7a\",\"postal\":\"1010\",\"town\":\"Vienna\",\"country\":\"Austria\",\"custom\":\"ACME Ltd\",\"public_name\":\"Jane from Vienna\",\"public_message\":\"Go, roof! <b>bold</b> & \\\"quoted\\\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":5000}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 5000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Hackerspace&#8217;s new roof &#038; more",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Hackerspace's new roof & more",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Hackerspace's new roof & more",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 5000,
+         "total": 5000,
+         "currency": "SATS"
+        }
+       ],
+       "customerName": "Jane Doe",
+       "buyerName": "Jane Doe",
+       "buyerEmail": "jane.doe@example.test",
+       "buyerAddress1": "Main Street 7a",
+       "buyerZip": "1010",
+       "buyerCity": "Vienna",
+       "buyerCountry": "Austria",
+       "buyerMessage": "Go, roof! bold & \"quoted\"",
+       "shoutoutName": "Jane from Vienna",
+       "formFields": {
+        "Company": "ACME Ltd"
+       },
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "buyerEmail": "jane.doe@example.test",
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 5000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.00005",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "coinsnap-anonymous",
+   "provider": "coinsnap",
+   "what": "Donor data and shoutouts off; the browser sends only the campaign and the amount.",
+   "campaign": {
+    "title": "Anonymous campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":2100}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 2100,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Anonymous campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Anonymous campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Anonymous campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 2100,
+         "total": 2100,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 2100,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.000021",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "coinsnap-empty-donor-fields",
+   "provider": "coinsnap",
+   "what": "Donor data and shoutouts on, every field optional, the donor fills nothing: popup.js posts all 11 keys as empty strings.",
+   "campaign": {
+    "title": "Empty fields campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "1",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "1",
+     "_coinsnap_bitcoin_crowdfunding_first_name_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_last_name_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_email_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_address_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_name": "Company"
+    }
+   },
+   "input_json": "{\"first_name\":\"\",\"last_name\":\"\",\"email\":\"\",\"street\":\"\",\"house_number\":\"\",\"postal\":\"\",\"town\":\"\",\"country\":\"\",\"custom\":\"\",\"public_name\":\"\",\"public_message\":\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":3000}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 3000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Empty fields campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Empty fields campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Empty fields campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 3000,
+         "total": 3000,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 3000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.00003",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "coinsnap-shoutout-only",
+   "provider": "coinsnap",
+   "what": "Shoutouts on, donor data off; donor fields posted anyway are ignored by the server.",
+   "campaign": {
+    "title": "Shoutout campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "1"
+    }
+   },
+   "input_json": "{\"first_name\":\"Jane\",\"last_name\":\"Doe\",\"email\":\"jane.doe@example.test\",\"street\":\"Main Street\",\"house_number\":\"7a\",\"postal\":\"1010\",\"town\":\"Vienna\",\"country\":\"Austria\",\"custom\":\"ACME Ltd\",\"public_name\":\"Jane from Vienna\",\"public_message\":\"Go, roof! <b>bold</b> & \\\"quoted\\\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":21000}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 21000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Shoutout campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Shoutout campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Shoutout campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 21000,
+         "total": 21000,
+         "currency": "SATS"
+        }
+       ],
+       "buyerMessage": "Go, roof! bold & \"quoted\"",
+       "shoutoutName": "Jane from Vienna",
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 21000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.00021",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "coinsnap-custom-field-no-label",
+   "provider": "coinsnap",
+   "what": "Donor data on with only email and the custom field shown; the custom field has no label (formFields key \"custom\"). Name and address hidden: posted values ignored.",
+   "campaign": {
+    "title": "Custom field campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "1",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "",
+     "_coinsnap_bitcoin_crowdfunding_first_name_visibility": "hidden",
+     "_coinsnap_bitcoin_crowdfunding_last_name_visibility": "hidden",
+     "_coinsnap_bitcoin_crowdfunding_email_visibility": "mandatory",
+     "_coinsnap_bitcoin_crowdfunding_address_visibility": "hidden",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_visibility": "mandatory",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_name": ""
+    }
+   },
+   "input_json": "{\"first_name\":\"Ignored\",\"email\":\"donor@example.test\",\"street\":\"Ignored\",\"custom\":\"Blue\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":4000}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 4000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Custom field campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Custom field campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Custom field campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 4000,
+         "total": 4000,
+         "currency": "SATS"
+        }
+       ],
+       "buyerEmail": "donor@example.test",
+       "formFields": {
+        "custom": "Blue"
+       },
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "buyerEmail": "donor@example.test",
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 4000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.00004",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "coinsnap-preset-amount-eur",
+   "provider": "coinsnap",
+   "what": "EUR campaign with preset buttons 5/10/20 EUR; the visitor clicks 5 EUR and popup.js posts the converted whole sats.",
+   "campaign": {
+    "title": "Preset EUR campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "EUR",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "5",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "10",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "20",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"first_name\":\"\",\"last_name\":\"\",\"email\":\"\",\"street\":\"\",\"house_number\":\"\",\"postal\":\"\",\"town\":\"\",\"country\":\"\",\"custom\":\"\",\"public_name\":\"\",\"public_message\":\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":9024}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 9024,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Preset EUR campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Preset EUR campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Preset EUR campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 9024,
+         "total": 9024,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 9024,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.00009024",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "coinsnap-amount-digit-string",
+   "provider": "coinsnap",
+   "what": "Custom amount posted as a digit string (\"12345\"); the route accepts it.",
+   "campaign": {
+    "title": "Digit string campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":\"12345\"}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 12345,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Digit string campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Digit string campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Digit string campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 12345,
+         "total": 12345,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 12345,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.00012345",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "coinsnap-amount-whole-float",
+   "provider": "coinsnap",
+   "what": "Custom amount posted as a whole float (7000.0); the route accepts it.",
+   "campaign": {
+    "title": "Whole float campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":7000.0}",
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key"
+     ],
+     "body": {
+      "amount": 7000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Whole float campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Whole float campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Whole float campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 7000,
+         "total": 7000,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "referralCode": "D2SXIW"
+     }
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 7000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcparity<invoiceId>",
+     "onchainAddress": "bc1qparityaddress",
+     "bip21": "bitcoin:bc1qparityaddress?amount=0.00007",
+     "qrCodes": {
+      "lightningQR": "data:image/png;base64,TE4=",
+      "bip21QR": "data:image/png;base64,QklQMjE="
+     },
+     "paymentLink": ""
+    }
+   }
+  },
+  {
+   "id": "btcpay-full-donor-shoutout",
+   "provider": "btcpay",
+   "what": "Every field the popup offers: donor data (first name mandatory, the rest optional), address, a named custom field, public name and message. Title with an apostrophe and an ampersand.",
+   "campaign": {
+    "title": "Hackerspace's new roof & more",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "1",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "1",
+     "_coinsnap_bitcoin_crowdfunding_first_name_visibility": "mandatory",
+     "_coinsnap_bitcoin_crowdfunding_last_name_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_email_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_address_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_name": "Company"
+    }
+   },
+   "input_json": "{\"first_name\":\"Jane\",\"last_name\":\"Doe\",\"email\":\"jane.doe@example.test\",\"street\":\"Main Street\",\"house_number\":\"7a\",\"postal\":\"1010\",\"town\":\"Vienna\",\"country\":\"Austria\",\"custom\":\"ACME Ltd\",\"public_name\":\"Jane from Vienna\",\"public_message\":\"Go, roof! <b>bold</b> & \\\"quoted\\\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":5000}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 5000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Hackerspace&#8217;s new roof &#038; more",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Hackerspace's new roof & more",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Hackerspace's new roof & more",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 5000,
+         "total": 5000,
+         "currency": "SATS"
+        }
+       ],
+       "customerName": "Jane Doe",
+       "buyerName": "Jane Doe",
+       "buyerEmail": "jane.doe@example.test",
+       "buyerAddress1": "Main Street 7a",
+       "buyerZip": "1010",
+       "buyerCity": "Vienna",
+       "buyerCountry": "Austria",
+       "buyerMessage": "Go, roof! bold & \"quoted\"",
+       "shoutoutName": "Jane from Vienna",
+       "formFields": {
+        "Company": "ACME Ltd"
+       },
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "buyerEmail": "jane.doe@example.test"
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 5000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  },
+  {
+   "id": "btcpay-anonymous",
+   "provider": "btcpay",
+   "what": "Donor data and shoutouts off; the browser sends only the campaign and the amount.",
+   "campaign": {
+    "title": "Anonymous campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":2100}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 2100,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Anonymous campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Anonymous campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Anonymous campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 2100,
+         "total": 2100,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 2100,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  },
+  {
+   "id": "btcpay-empty-donor-fields",
+   "provider": "btcpay",
+   "what": "Donor data and shoutouts on, every field optional, the donor fills nothing: popup.js posts all 11 keys as empty strings.",
+   "campaign": {
+    "title": "Empty fields campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "1",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "1",
+     "_coinsnap_bitcoin_crowdfunding_first_name_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_last_name_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_email_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_address_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_visibility": "optional",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_name": "Company"
+    }
+   },
+   "input_json": "{\"first_name\":\"\",\"last_name\":\"\",\"email\":\"\",\"street\":\"\",\"house_number\":\"\",\"postal\":\"\",\"town\":\"\",\"country\":\"\",\"custom\":\"\",\"public_name\":\"\",\"public_message\":\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":3000}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 3000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Empty fields campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Empty fields campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Empty fields campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 3000,
+         "total": 3000,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 3000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  },
+  {
+   "id": "btcpay-shoutout-only",
+   "provider": "btcpay",
+   "what": "Shoutouts on, donor data off; donor fields posted anyway are ignored by the server.",
+   "campaign": {
+    "title": "Shoutout campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "1"
+    }
+   },
+   "input_json": "{\"first_name\":\"Jane\",\"last_name\":\"Doe\",\"email\":\"jane.doe@example.test\",\"street\":\"Main Street\",\"house_number\":\"7a\",\"postal\":\"1010\",\"town\":\"Vienna\",\"country\":\"Austria\",\"custom\":\"ACME Ltd\",\"public_name\":\"Jane from Vienna\",\"public_message\":\"Go, roof! <b>bold</b> & \\\"quoted\\\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":21000}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 21000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Shoutout campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Shoutout campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Shoutout campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 21000,
+         "total": 21000,
+         "currency": "SATS"
+        }
+       ],
+       "buyerMessage": "Go, roof! bold & \"quoted\"",
+       "shoutoutName": "Jane from Vienna",
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 21000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  },
+  {
+   "id": "btcpay-custom-field-no-label",
+   "provider": "btcpay",
+   "what": "Donor data on with only email and the custom field shown; the custom field has no label (formFields key \"custom\"). Name and address hidden: posted values ignored.",
+   "campaign": {
+    "title": "Custom field campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "1",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": "",
+     "_coinsnap_bitcoin_crowdfunding_first_name_visibility": "hidden",
+     "_coinsnap_bitcoin_crowdfunding_last_name_visibility": "hidden",
+     "_coinsnap_bitcoin_crowdfunding_email_visibility": "mandatory",
+     "_coinsnap_bitcoin_crowdfunding_address_visibility": "hidden",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_visibility": "mandatory",
+     "_coinsnap_bitcoin_crowdfunding_custom_field_name": ""
+    }
+   },
+   "input_json": "{\"first_name\":\"Ignored\",\"email\":\"donor@example.test\",\"street\":\"Ignored\",\"custom\":\"Blue\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":4000}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 4000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Custom field campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Custom field campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Custom field campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 4000,
+         "total": 4000,
+         "currency": "SATS"
+        }
+       ],
+       "buyerEmail": "donor@example.test",
+       "formFields": {
+        "custom": "Blue"
+       },
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      },
+      "buyerEmail": "donor@example.test"
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 4000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  },
+  {
+   "id": "btcpay-preset-amount-eur",
+   "provider": "btcpay",
+   "what": "EUR campaign with preset buttons 5/10/20 EUR; the visitor clicks 5 EUR and popup.js posts the converted whole sats.",
+   "campaign": {
+    "title": "Preset EUR campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "EUR",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "5",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "10",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "20",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"first_name\":\"\",\"last_name\":\"\",\"email\":\"\",\"street\":\"\",\"house_number\":\"\",\"postal\":\"\",\"town\":\"\",\"country\":\"\",\"custom\":\"\",\"public_name\":\"\",\"public_message\":\"\",\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":9024}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 9024,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Preset EUR campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Preset EUR campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Preset EUR campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 9024,
+         "total": 9024,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 9024,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  },
+  {
+   "id": "btcpay-amount-digit-string",
+   "provider": "btcpay",
+   "what": "Custom amount posted as a digit string (\"12345\"); the route accepts it.",
+   "campaign": {
+    "title": "Digit string campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":\"12345\"}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 12345,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Digit string campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Digit string campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Digit string campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 12345,
+         "total": 12345,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 12345,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  },
+  {
+   "id": "btcpay-amount-whole-float",
+   "provider": "btcpay",
+   "what": "Custom amount posted as a whole float (7000.0); the route accepts it.",
+   "campaign": {
+    "title": "Whole float campaign",
+    "meta": {
+     "_coinsnap_bitcoin_crowdfunding_active": "1",
+     "_coinsnap_bitcoin_crowdfunding_description": "Parity test campaign",
+     "_coinsnap_bitcoin_crowdfunding_amount": "1000000",
+     "_coinsnap_bitcoin_crowdfunding_thank_you_message": "Thank you!",
+     "_coinsnap_bitcoin_crowdfunding_default_currency": "SATS",
+     "_coinsnap_bitcoin_crowdfunding_default_value_1": "1000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_2": "5000",
+     "_coinsnap_bitcoin_crowdfunding_default_value_3": "21000",
+     "_coinsnap_bitcoin_crowdfunding_collect_donor_info": "",
+     "_coinsnap_bitcoin_crowdfunding_shoutout": ""
+    }
+   },
+   "input_json": "{\"crowdfunding_id\":\"<crowdfundingId>\",\"amount\":7000.0}",
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "x-api-key",
+      "Authorization"
+     ],
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": {
+      "amount": 7000,
+      "currency": "SATS",
+      "orderId": "<orderId>",
+      "redirectAutomatically": true,
+      "metadata": {
+       "type": "Bitcoin Crowdfunding",
+       "crowdfunding_id": "<crowdfundingId>",
+       "crowdfundName": "Whole float campaign",
+       "orderNumber": "Donated for Crowdfunding",
+       "campaignId": "<crowdfundingId>",
+       "itemDesc": "Crowdfunding: Whole float campaign",
+       "itemCode": "crowdfunding-<crowdfundingId>",
+       "lineItems": [
+        {
+         "name": "Crowdfunding: Whole float campaign",
+         "sku": "crowdfunding-<crowdfundingId>",
+         "quantity": 1,
+         "price": 7000,
+         "total": 7000,
+         "currency": "SATS"
+        }
+       ],
+       "platform": "wordpress",
+       "plugin": "coinsnap-bitcoin-crowdfunding",
+       "pluginVersion": "<version>",
+       "language": "en_US",
+       "orderId": "<orderId>"
+      },
+      "checkout": {
+       "redirectAutomatically": true
+      }
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://<host>/api/v1/stores/<storeId>/invoices/<invoiceId>/payment-methods",
+     "header_names": [
+      "Accept",
+      "Content-Type",
+      "Authorization"
+     ],
+     "body": null
+    }
+   ],
+   "response": {
+    "status": 200,
+    "body": {
+     "id": "<invoiceId>",
+     "amount": 7000,
+     "checkoutLink": "https://pay.parity.test/i/<invoiceId>",
+     "lightningInvoice": "lnbcrtparity<invoiceId>",
+     "onchainAddress": "bcrt1qparitybtcpay",
+     "bip21": "bitcoin:bcrt1qparitybtcpay?amount=0.0001",
+     "qrCodes": {
+      "lightningQR": "",
+      "bip21QR": ""
+     },
+     "paymentLink": "lightning:lnbcrtparity<invoiceId>"
+    }
+   }
+  }
+ ]
+}
