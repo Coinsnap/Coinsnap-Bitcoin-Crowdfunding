@@ -8,6 +8,37 @@
   "<host>": "the provider host (app.coinsnap.io / the BTCPay URL from the settings)",
   "<storeId>": "the configured store ID"
  },
+ "response_headers": {
+  "compared": "Per case, response.header_names = the header names on the WP_REST_Response after the rest_post_dispatch filters (request sent with Origin: https://other.example), and response.access_control = the Access-Control-* headers among them (name -> value pattern; none today). headers_list() is also read but is always empty under the CLI SAPI.",
+  "source_scan": "source_access_control = plugin files (tests/ excluded) that contain \"Access-Control-\" (none today).",
+  "http_observed_not_compared": {
+   "note": "Recorded over HTTP on 2026-12-03 (WordPress 7.1.5) for POST /wp-json/coinsnap-bitcoin-crowdfunding/v1/invoice, both providers alike. Every Access-Control-* header comes from WordPress core (rest_send_cors_headers and WP_REST_Server::serve_request), sent with header(), which a wp eval-file test cannot observe.",
+   "without_origin": [
+    "X-Robots-Tag",
+    "Link",
+    "X-Content-Type-Options",
+    "Access-Control-Expose-Headers",
+    "Access-Control-Allow-Headers",
+    "Allow",
+    "Content-Type"
+   ],
+   "with_origin_https_other_example": [
+    "X-Robots-Tag",
+    "Link",
+    "X-Content-Type-Options",
+    "Access-Control-Expose-Headers",
+    "Access-Control-Allow-Headers",
+    "Allow",
+    "Access-Control-Allow-Origin",
+    "Access-Control-Allow-Methods",
+    "Access-Control-Allow-Credentials",
+    "Vary",
+    "Content-Type"
+   ],
+   "access_control_allow_origin_with_origin": "echoes the request Origin (WordPress core), never *"
+  }
+ },
+ "source_access_control": [],
  "cases": [
   {
    "id": "coinsnap-full-donor-shoutout",
@@ -107,7 +138,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -189,7 +224,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -277,7 +316,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -361,7 +404,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -454,7 +501,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -536,7 +587,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -618,7 +673,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -700,7 +759,11 @@
       "bip21QR": "data:image/png;base64,QklQMjE="
      },
      "paymentLink": ""
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -821,7 +884,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -923,7 +990,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -1031,7 +1102,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -1135,7 +1210,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -1248,7 +1327,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -1350,7 +1433,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -1452,7 +1539,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   },
   {
@@ -1554,7 +1645,11 @@
       "bip21QR": ""
      },
      "paymentLink": "lightning:lnbcrtparity<invoiceId>"
-    }
+    },
+    "header_names": [
+     "Allow"
+    ],
+    "access_control": {}
    }
   }
  ]

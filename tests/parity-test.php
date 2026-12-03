@@ -24,7 +24,24 @@
  * the same placeholder must hold the SAME actual value (a placeholder never hides two values);
  * <crowdfundingId>, <version>, <host>, <storeId> and <invoiceId> must also equal the campaign, the
  * plugin version, the configured provider and the invoice this test's fake provider issued.
- * A case fails if the route returns an error or the plugin sends no create-invoice request.
+ * A case fails if the route returns an error or the plugin sends no create-invoice request, and a
+ * recorded request with an empty list of header names fails (a recording must name its headers).
+ *
+ * Response headers (guide fix 5: version 1.2.0 removed a plugin-wide Access-Control-Allow-Origin: *).
+ * The request is sent with Origin: https://other.example. What this test can observe in its process:
+ * the headers on the WP_REST_Response after the rest_post_dispatch filters (what serve_request()
+ * applies; today only Allow), plus headers_list() (always empty under the CLI SAPI). Access-Control-*
+ * names must be exactly the recorded ones (today none) and a recorded Access-Control-Allow-Origin
+ * must keep its value pattern; other names are INFO. NOT observable here: headers sent with header()
+ * (e.g. WordPress core's own CORS headers from rest_pre_serve_request, which over HTTP add
+ * Access-Control-Expose-Headers / -Allow-Headers always and -Allow-Origin / -Allow-Methods /
+ * -Allow-Credentials when an Origin is sent; recorded for information in the fixture, not compared).
+ * To catch a plugin that calls header('Access-Control-…') itself, the plugin's files (tests/ excluded)
+ * are scanned for "Access-Control-": the files that contain it must be exactly the recorded ones
+ * (today none).
+ *
+ * Locale: metadata.language is recorded as en_US; the test sets the locale filters to en_US, so it
+ * passes on a site in another language.
  *
  * It drives the plugin only through its public surface (the REST route, the campaign post type and
  * its post meta), so it runs unchanged before and after the move to coinsnap-core. The provider is
@@ -70,6 +87,18 @@ function parity_configure( string $provider ): void {
 			return $GLOBALS['parity_settings'];
 		} );
 	}
+}
+
+/* Site conditions the recording was made under (not options): the locale the metadata reports. */
+$p_site_locale = get_locale();
+add_filter( 'locale', function () {
+	return 'en_US';
+}, PHP_INT_MAX );
+add_filter( 'determine_locale', function () {
+	return 'en_US';
+}, PHP_INT_MAX );
+if ( 'en_US' !== $p_site_locale ) {
+	echo "INFO site locale $p_site_locale, set to en_US for this run\n";
 }
 
 /*
@@ -312,6 +341,25 @@ function p_body( string $raw ) {
 $plugin_data    = get_file_data( dirname( __DIR__ ) . '/coinsnap-bitcoin-crowdfunding.php', array( 'Version' => 'Version' ) );
 $plugin_version = (string) $plugin_data['Version'];
 
+// The plugin's own files (tests/ excluded) that contain "Access-Control-": exactly the recorded ones.
+$p_root  = dirname( __DIR__ );
+$p_found = array();
+$p_iter  = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $p_root, FilesystemIterator::SKIP_DOTS ) );
+foreach ( $p_iter as $file ) {
+	$rel = ltrim( str_replace( '\\', '/', substr( $file->getPathname(), strlen( $p_root ) ) ), '/' );
+	if ( ! preg_match( '/\.(php|js)$/', $rel ) || preg_match( '#^(tests|\.git|\.superpowers|node_modules)/#', $rel ) ) {
+		continue;
+	}
+	if ( false !== stripos( (string) file_get_contents( $file->getPathname() ), 'Access-Control-' ) ) {
+		$p_found[] = $rel;
+	}
+}
+sort( $p_found );
+$p_recorded = (array) ( $fixture['source_access_control'] ?? array() );
+sort( $p_recorded );
+p_ok( 'plugin files containing "Access-Control-" are exactly the recorded ones (' . ( $p_recorded ? implode( ', ', $p_recorded ) : 'none' ) . ')', $p_found === $p_recorded,
+	array( 'found: ' . ( $p_found ? implode( ', ', $p_found ) : 'none' ) ) );
+
 foreach ( $fixture['cases'] as $case ) {
 	$id       = (string) $case['id'];
 	$provider = (string) $case['provider'];
@@ -328,8 +376,10 @@ foreach ( $fixture['cases'] as $case ) {
 	$issued_before         = count( $GLOBALS['p_issued'] );
 	$req = new WP_REST_Request( 'POST', '/coinsnap-bitcoin-crowdfunding/v1/invoice' );
 	$req->set_header( 'Content-Type', 'application/json' );
+	$req->set_header( 'Origin', 'https://other.example' );
 	$req->set_body( str_replace( '<crowdfundingId>', (string) $cf, (string) $case['input_json'] ) );
 	$res    = rest_do_request( $req );
+	$res    = apply_filters( 'rest_post_dispatch', rest_ensure_response( $res ), rest_get_server(), $req ); // as serve_request() does
 	$status = $res->get_status();
 	$json   = json_decode( (string) wp_json_encode( $res->get_data() ), true ); // what the browser receives
 	$issued = array_slice( $GLOBALS['p_issued'], $issued_before );
@@ -376,6 +426,9 @@ foreach ( $fixture['cases'] as $case ) {
 		if ( ! p_match( $rec['url'], $url_now, "requests.$i.url", $bind, $conflicts ) ) {
 			$problems[] = "$label: URL path now " . preg_replace( '#/stores/[^/]+#', '/stores/{id}', (string) ( $u['path'] ?? '' ) );
 		}
+		if ( array() === $rec['header_names'] ) {
+			$problems[] = "$label: no header names recorded (a recording must name the headers it saw)";
+		}
 		$now_names = array_map( 'strtolower', $r['header_names'] );
 		foreach ( $rec['header_names'] as $h ) {
 			if ( ! in_array( strtolower( $h ), $now_names, true ) ) {
@@ -394,6 +447,38 @@ foreach ( $fixture['cases'] as $case ) {
 	$problems = array();
 	p_diff( $case['response']['body'], $json, 'response', 'response.', $allowed_new_keys, $bind, $conflicts, $problems );
 	p_ok( "$id: JSON returned to the browser has every recorded key with the same value and type, and no unlisted new key", array() === $problems, $problems );
+
+	// Response headers the test can observe (see the header comment): Access-Control-* exactly as recorded.
+	$problems = array();
+	$seen     = array();
+	foreach ( $res->get_headers() as $name => $value ) {
+		$seen[ strtolower( (string) $name ) ] = array( (string) $name, is_array( $value ) ? implode( ', ', $value ) : (string) $value );
+	}
+	foreach ( headers_list() as $line ) {
+		$parts = explode( ':', $line, 2 );
+		$seen[ strtolower( trim( $parts[0] ) ) ] = array( trim( $parts[0] ), trim( $parts[1] ?? '' ) );
+	}
+	$rec_ac = array();
+	foreach ( (array) ( $case['response']['access_control'] ?? array() ) as $name => $pattern ) {
+		$rec_ac[ strtolower( $name ) ] = array( $name, (string) $pattern );
+	}
+	foreach ( $seen as $lc => list( $name, $value ) ) {
+		if ( 0 === strpos( $lc, 'access-control-' ) && ! isset( $rec_ac[ $lc ] ) ) {
+			$problems[] = "response header $name: sent, not recorded (Access-Control-* names must be exactly the recorded ones)";
+		}
+	}
+	foreach ( $rec_ac as $lc => list( $name, $pattern ) ) {
+		if ( ! isset( $seen[ $lc ] ) ) {
+			$problems[] = "response header $name: recorded, not sent";
+		} elseif ( 'access-control-allow-origin' === $lc && ! p_match( $pattern, $seen[ $lc ][1], "response header $name", $bind, $conflicts ) ) {
+			$problems[] = "response header $name: value pattern changed (recorded " . p_json( $pattern ) . ')';
+		}
+	}
+	$other = array_diff( array_keys( $seen ), array_map( 'strtolower', (array) ( $case['response']['header_names'] ?? array() ) ) );
+	if ( $other ) {
+		echo "INFO $id: response header names not recorded (not compared): " . implode( ', ', $other ) . "\n";
+	}
+	p_ok( "$id: response headers: no Access-Control-* header beyond the recorded ones", array() === $problems, $problems );
 
 	// One value per placeholder, and the values it must be.
 	$expect = array(
