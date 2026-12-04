@@ -17,6 +17,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+// coinsnap-core, installed with Composer (coinsnap/coinsnap-core) and committed in vendor/. Only the core's own
+// bootstrap is included, never Composer's autoloader: when several plugins bundle the core, the bootstrap runs the
+// newest copy. Core classes and coinsnap_core_*() are used on plugins_loaded or later only, so that every plugin
+// has registered its copy before the choice is made.
+require_once __DIR__ . '/vendor/coinsnap/coinsnap-core/coinsnap-core.php';
+
 if ( ! defined( 'COINSNAP_BITCOIN_CROWDFUNDING_REFERRAL_CODE' ) ) {
     define( 'COINSNAP_BITCOIN_CROWDFUNDING_REFERRAL_CODE', 'D2SXIW' );
 }
