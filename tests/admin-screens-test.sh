@@ -70,15 +70,24 @@ code=$(page "$SUB" coinsnap-bitcoin-crowdfunding-donation-list subdon)
 t '[3.6c] a subscriber does not get the Donations page' "$(yes_if sh -c "test '$code' != 200 || ! grep -q ASinvPaidNEW '$TMP/subdon.html'")" "HTTP $code"
 
 # ------------------------------------------------------------------------------------------ Settings
-for slug in coinsnap-bitcoin-crowdfunding coinsnap-bitcoin-crowdfunding-settings; do
-	code=$(page "$ADMIN" $slug set)
-	t "[B4] the settings page opens at ?page=$slug (core's page)" "$(yes_if sh -c "test '$code' = 200 && grep -q 'coinsnap_bitcoin_crowdfunding_options\[payment_provider\]' '$TMP/set.html'")" "HTTP $code"
-	t "[3.5b, core 1.1.0 settings page] ... and prints neither saved key" "$(yes_if sh -c "! grep -q -e TESTKEY_abcd1234 -e BTCKEY_fake5678 '$TMP/set.html'")"
-done
+LOC=$(curl -s -b "$ADMIN" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/wp-admin/admin.php?page=coinsnap-bitcoin-crowdfunding-settings")
+t "[B4] core's settings address ?page=coinsnap-bitcoin-crowdfunding-settings forwards to the settings page ($LOC)" "$(yes_if test "$LOC" = "302 $BASE/wp-admin/admin.php?page=coinsnap-bitcoin-crowdfunding")"
+code=$(page "$ADMIN" coinsnap-bitcoin-crowdfunding set)
+t "[B4] the settings page opens at ?page=coinsnap-bitcoin-crowdfunding (core's page)" "$(yes_if sh -c "test '$code' = 200 && grep -q 'coinsnap_bitcoin_crowdfunding_options\[payment_provider\]' '$TMP/set.html'")" "HTTP $code"
+t "[3.5b, core 1.1.0 settings page] ... and prints neither saved key" "$(yes_if sh -c "! grep -q -e TESTKEY_abcd1234 -e BTCKEY_fake5678 '$TMP/set.html'")"
 ACTIVE=$($WP eval 'echo coinsnap_core_active()["url"];')
 t "[plan 2 Review Focus 3] core's admin script and style come from the running core copy" "$(yes_if sh -c "grep -q '${ACTIVE}assets/js/admin.js' '$TMP/set.html' && grep -q '${ACTIVE}assets/css/admin.css' '$TMP/set.html'")" "$ACTIVE"
 t '[B4] the settings page offers "Check and connect webhook" (as 1.2.1)' "$(yes_if grep -q 'action=coinsnap_bitcoin_crowdfunding_register_webhook' "$TMP/set.html")"
 t '[B4] the theme setting of the campaigns is on the page' "$(yes_if grep -q 'coinsnap_bitcoin_crowdfunding_options\[theme\]' "$TMP/set.html")"
+# core 1.3.0 Fix: the same BTCPay server written differently (case, trailing slash) with an empty key field keeps the key.
+ON=$(sed -n 's/.*name="_wpnonce" value="\([0-9a-f]*\)".*/\1/p' "$TMP/set.html" | head -1)
+OP=$(sed -n "s/.*name=[\"']option_page[\"'] value=[\"']\([^\"']*\)[\"'].*/\1/p" "$TMP/set.html" | head -1)
+O=coinsnap_bitcoin_crowdfunding_options
+curl -s -b "$ADMIN" -o /dev/null "$BASE/wp-admin/options.php" --data-urlencode "option_page=$OP" -d action=update --data-urlencode "_wpnonce=$ON" \
+	-d "$O[payment_provider]=btcpay" -d "$O[btcpay_host]=https://BTCPay.Fake.Test/" -d "$O[btcpay_api_key]=" -d "$O[btcpay_store_id]=BTCSTORE1" -d "$O[coinsnap_api_key]="
+KEY=$($WP option pluck $O btcpay_api_key 2>/dev/null)
+t '[core 1.3.0 Fix] the BTCPay host saved with other case and a trailing slash, key field empty: the key is kept' "$(yes_if test "$KEY" = BTCKEY_fake5678)" "key now: $KEY"
+$WP option update $O "$S0" --format=json >/dev/null
 code=$(page "$SUB" coinsnap-bitcoin-crowdfunding subset)
 t '[3.6c] a subscriber does not get the settings page' "$(yes_if sh -c "test '$code' != 200 || ! grep -q 'payment_provider' '$TMP/subset.html'")" "HTTP $code"
 
@@ -97,8 +106,8 @@ GONE=$($WP eval 'echo (class_exists("Coinsnap_Bitcoin_Crowdfunding_Security") ||
 t "[B4] the plugin's own security class and API-based donation list are gone" "$(yes_if test "$GONE" = gone)"
 # DEBUG_CAT (optional): a command printing the site's wp-content/debug.log (WP_DEBUG_LOG on).
 if [ -n "$DEBUG_CAT" ]; then
-	NOTICES=$($DEBUG_CAT 2>/dev/null | grep -c -i -E 'coinsnap-bitcoin-crowdfunding.*(Warning|Notice|Deprecated|Fatal)')
-	t '[B4] no PHP warning or notice from the plugin on these pages' "$(yes_if test "${NOTICES:-0}" = 0)" "$NOTICES lines in debug.log"
+	NOTICES=$($DEBUG_CAT 2>/dev/null | grep -c -i -E 'PHP (Warning|Notice|Deprecated|Fatal)')
+	t '[B4] no PHP warning, notice or deprecation on these pages (from any file)' "$(yes_if test "${NOTICES:-0}" = 0)" "$NOTICES lines in debug.log"
 fi
 
 $WP db query "DELETE FROM $CORE WHERE payment_invoice_id LIKE 'ASinv%'" >/dev/null

@@ -87,16 +87,22 @@ class Coinsnap_Bitcoin_Crowdfunding_Settings
             [$this, 'render_logs_page']
         );
 
-        // Not in the menu: core sends the administrator here after the BTCPay "Generate API key" step and from
-        // its setup notice (admin.php?page=<menu slug>-settings).
-        add_submenu_page(
+        // Not in the menu: core sends the administrator to admin.php?page=<menu slug>-settings after the BTCPay
+        // "Generate API key" step and from its setup notice. That address forwards to the settings page.
+        $alias = add_submenu_page(
             '',
             __('Settings','coinsnap-bitcoin-crowdfunding'),
             __('Settings','coinsnap-bitcoin-crowdfunding'),
             'manage_options',
             'coinsnap-bitcoin-crowdfunding-settings',
-            [$this, 'render_settings_page']
+            '__return_null'
         );
+        if ($alias) {
+            add_action('load-' . $alias, function () {
+                wp_safe_redirect(admin_url('admin.php?page=coinsnap-bitcoin-crowdfunding'));
+                exit;
+            });
+        }
     }
 
     /** Core's settings registration, and the webhook check once after the update. */
