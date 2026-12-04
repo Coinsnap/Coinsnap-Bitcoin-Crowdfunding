@@ -153,11 +153,24 @@ class Coinsnap_Bitcoin_Crowdfunding_Settings
         if ($cf_webhook === 'ok') {
             echo '<div class="notice notice-success"><p>' . esc_html__('Webhook connected.', 'coinsnap-bitcoin-crowdfunding') . '</p></div>';
         } elseif ($cf_webhook === 'failed') {
-            $reason = Registrar::last_error($core);
+            $reason = Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_pending(coinsnap_bitcoin_crowdfunding_settings()['payment_provider'])
+                ? Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_error() : Registrar::last_error($core);
             echo '<div class="notice notice-error"><p>' . esc_html__('Could not connect the webhook. Check the store ID and API key.', 'coinsnap-bitcoin-crowdfunding')
                 . ($reason !== '' ? ' ' . esc_html($reason) : '') . '</p></div>';
         }
-        if (SettingsPage::is_configured($core)) {
+        $provider = coinsnap_bitcoin_crowdfunding_settings()['payment_provider'];
+        if (SettingsPage::is_configured($core) && Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_pending($provider)) {
+            // The 1.2.1 webhook was not moved to the new address yet: donations are still confirmed through the old
+            // address, but the provider refused the change. Say so, with its reason, instead of "connected".
+            $url = wp_nonce_url(admin_url('admin-post.php?action=coinsnap_bitcoin_crowdfunding_register_webhook'), 'coinsnap_bitcoin_crowdfunding_register_webhook');
+            $why = Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_error();
+            echo '<div class="notice notice-warning inline"><p>'
+                . esc_html__('Webhook: still at the address of the previous version. Donations are confirmed, but the payment provider has not accepted the move to the new address yet; it is tried again every hour.', 'coinsnap-bitcoin-crowdfunding')
+                . ($why !== '' ? ' ' . esc_html(sprintf(
+                    /* translators: %s: reason given by the payment provider */
+                    __('Reason: %s', 'coinsnap-bitcoin-crowdfunding'), $why)) : '')
+                . ' <a class="button" id="check_connection_coinsnap_button" href="' . esc_url($url) . '">' . esc_html__('Try again now', 'coinsnap-bitcoin-crowdfunding') . '</a></p></div>';
+        } elseif (SettingsPage::is_configured($core)) {
             $connected = Registrar::is_connected($core);
             $url = wp_nonce_url(admin_url('admin-post.php?action=coinsnap_bitcoin_crowdfunding_register_webhook'), 'coinsnap_bitcoin_crowdfunding_register_webhook');
             echo '<div class="notice ' . ($connected ? 'notice-info' : 'notice-warning') . ' inline"><p>'

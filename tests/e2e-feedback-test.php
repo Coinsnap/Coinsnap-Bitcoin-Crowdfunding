@@ -11,6 +11,10 @@
  * webhook secret are replaced through pre_option filters only (never written). The rate cache
  * is saved and restored, and everything the test creates is deleted at the end.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }

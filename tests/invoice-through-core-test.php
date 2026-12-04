@@ -9,6 +9,10 @@
  * details core validates, and the payment checks of plugin and core side by side. Settings and the webhook record
  * are supplied through pre_option filters and never written. Everything the test creates is deleted at the end.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -288,6 +292,9 @@ $wpdb->update( $wpdb->prefix . 'coinsnap_crowdfunding_payments', array( 'payment
 $GLOBALS['ic_inv'][ $inv ]['status'] = 'Settled';
 ic_hook( '/webhook/coinsnap', 'coinsnap', $inv, 'ic-secret-cs' );
 ic_ok( '[6.8] a refunded row stays refunded and the donation is not counted', 'pending' === ic_ledger( $inv ) && 'refunded' === ic_core( $inv )['payment_status'] && 0 === ic_posts( $inv ) );
+delete_transient( 'coinsnap_bitcoin_crowdfunding_poll_' . md5( $inv ) );
+$st = rest_do_request( new WP_REST_Request( 'GET', '/crowdfunding/v1/check-payment-status/' . $inv ) )->get_data()['status'] ?? '';
+ic_ok( '[M9, 6.6] the status check for that refunded donation answers pending, not completed (1.2.1 answered completed only for a completed donation)', 'pending' === $st && 'refunded' === ic_core( $inv )['payment_status'], "status $st" );
 
 echo "\n" . $GLOBALS['ic_pass'] . ' passed, ' . $GLOBALS['ic_fail'] . " failed\n";
 if ( $GLOBALS['ic_fail'] ) {

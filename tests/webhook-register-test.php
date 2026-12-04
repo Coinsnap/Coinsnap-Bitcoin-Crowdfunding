@@ -16,6 +16,10 @@
  * The API is faked with pre_http_request; nothing leaves the site. Settings and the webhook record are kept in
  * memory through option filters (never written).
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -30,6 +34,7 @@ $GLOBALS['t_calls']  = array();
 $GLOBALS['t_post']   = null; // null: accept; array( code, body ): refuse
 $GLOBALS['t_put']    = null; // null: accept; array( code, body ): refuse
 $GLOBALS['t_prov']   = 'coinsnap';
+$GLOBALS['t_ngrok']  = '';
 function t_ok( $name, $cond ) {
 	echo ( $cond ? 'PASS ' : 'FAIL ' ) . $name . "\n";
 	$GLOBALS[ $cond ? 't_pass' : 't_fail' ]++;
@@ -41,7 +46,7 @@ function t_resp( $code, $body ) {
 const T_KEY = 'wr-key-Z81q';
 add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_options', function () {
 	return array( 'payment_provider' => $GLOBALS['t_prov'], 'coinsnap_api_key' => T_KEY, 'coinsnap_store_id' => 'STORE1',
-		'btcpay_host' => 'https://btc.wr.test', 'btcpay_api_key' => T_KEY, 'btcpay_store_id' => 'BSTORE', 'log_level' => 'info' );
+		'btcpay_host' => 'https://btc.wr.test', 'btcpay_api_key' => T_KEY, 'btcpay_store_id' => 'BSTORE', 'log_level' => 'info', 'ngrok_url' => $GLOBALS['t_ngrok'] );
 }, PHP_INT_MAX );
 // The record stays in memory: reads come from the global, writes go to it and never reach the database.
 add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook', function () {
@@ -56,9 +61,11 @@ add_filter( 'pre_update_option_coinsnap_bitcoin_crowdfunding_webhook', function 
 $t_saved_move = get_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', null );
 register_shutdown_function( function () use ( $t_saved_move ) {
 	null === $t_saved_move ? delete_option( 'coinsnap_bitcoin_crowdfunding_webhook_move' ) : update_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', $t_saved_move, false );
+	delete_option( 'coinsnap_bitcoin_crowdfunding_webhook_move_error' );
 } );
-function t_set_move( array $providers ): void {
-	array() === $providers ? delete_option( 'coinsnap_bitcoin_crowdfunding_webhook_move' ) : update_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', $providers, false );
+function t_set_move( array $moves ): void { // [ provider => [ id, store ] ]
+	delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' );
+	array() === $moves ? delete_option( 'coinsnap_bitcoin_crowdfunding_webhook_move' ) : update_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', $moves, false );
 }
 function t_move(): array {
 	$m = get_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', array() );
@@ -215,30 +222,41 @@ t_ok( '[6.15] after a refusal, an automatic call within 5 minutes asks the provi
 $r = $connect();
 t_ok( '[6.15] the administrator\'s "Connect webhook" tries again at once', true === $r['ok'] && 1 === count( $writes() ) );
 
-// 6. The webhook 1.2.1 created points to .../v1/webhook (no provider). It is moved once to core's URL with one PUT,
-// its secret kept; core's Registrar then finds it and writes nothing (Review Focus 2).
+// 6. The webhook 1.2.1 created points to .../v1/webhook (no provider). It is moved once to core's URL with one PUT
+// that carries the kept secret (as 1.2.1 sent it on every PUT); core's Registrar then finds it and writes nothing.
 $old_url = rtrim( home_url( '/' ), '/' ) . '/wp-json/coinsnap-bitcoin-crowdfunding/v1/webhook';
 $GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '77', 'secret' => 'secret-of-1.2.1', 'url' => '', 'store_id' => 'STORE1' ) );
-t_set_move( array( 'coinsnap' ) );
+t_set_move( array( 'coinsnap' => array( 'id' => '77', 'store' => 'STORE1' ) ) );
 $GLOBALS['t_calls']  = array();
 $GLOBALS['t_list']   = array( 200, array( array( 'id' => '77', 'enabled' => 1, 'url' => $url, 'events' => array( 'Settled' ) ) ) ); // as the fake shows it after the PUT
-delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' );
 $r = $connect();
 $w = $writes();
-t_ok( '[B3, Review Focus 2] the 1.2.1 webhook: one PUT to its id with the new URL and the Settled event, no secret; no POST, no DELETE',
-	true === $r['ok'] && 1 === count( $w ) && 'PUT' === $w[0][0] && '/webhooks/77' === $w[0][1] && $url === ( $w[0][2]['url'] ?? '' ) && array( 'Settled' ) === ( $w[0][2]['events'] ?? null ) && ! isset( $w[0][2]['secret'] ) );
+t_ok( '[B3, I1, Review Focus 2] the 1.2.1 webhook: one PUT to its id with the new URL, the Settled event and the kept secret; no POST, no DELETE',
+	true === $r['ok'] && 1 === count( $w ) && 'PUT' === $w[0][0] && '/webhooks/77' === $w[0][1] && $url === ( $w[0][2]['url'] ?? '' ) && array( 'Settled' ) === ( $w[0][2]['events'] ?? null ) && 'secret-of-1.2.1' === ( $w[0][2]['secret'] ?? null ) );
 t_ok( '[B3] its secret is kept, the record names the new URL, the move is done', 'secret-of-1.2.1' === $secret() && $url === ( $GLOBALS['t_record']['coinsnap']['url'] ?? '' ) && array() === t_move() );
 t_ok( '[B3] the old URL is not the new one (the plugin keeps serving it for webhooks on their way)', $old_url !== $url );
 
-// The move refused (e.g. too many URL changes today): nothing is created, the old webhook and secret keep working.
+// A reply that names another secret: the site keeps the one the provider says it signs with.
+$GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '79', 'secret' => 'secret-of-1.2.1', 'url' => '', 'store_id' => 'STORE1' ) );
+t_set_move( array( 'coinsnap' => array( 'id' => '79', 'store' => 'STORE1' ) ) );
+$GLOBALS['t_put']  = array( 200, array( 'id' => '79', 'url' => $url, 'secret' => 'provider-generated-secret' ) );
+$GLOBALS['t_list'] = array( 200, array( array( 'id' => '79', 'enabled' => 1, 'url' => $url ) ) );
+$connect();
+$GLOBALS['t_put'] = null;
+t_ok( '[I1] a PUT reply with another secret: that secret is saved', 'provider-generated-secret' === $secret() );
+
+// The move refused (e.g. too many URL changes today): nothing is created, the old webhook and secret keep working,
+// and the administrator is told (M8): not "connected", with the provider's reason.
 $GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '78', 'secret' => 'secret-of-1.2.1', 'url' => '', 'store_id' => 'STORE1' ) );
-t_set_move( array( 'coinsnap' ) );
+t_set_move( array( 'coinsnap' => array( 'id' => '78', 'store' => 'STORE1' ) ) );
 $GLOBALS['t_calls']  = array();
 $GLOBALS['t_put']    = array( 429, array( 'message' => 'Too many webhook URL changes today. Please contact support if you need more.' ) );
 $r = $connect();
 $w = $writes();
-t_ok( '[B3, 6.15] the move refused: no POST, no DELETE, the secret of 1.2.1 stays, still connected, tried again later',
-	1 === count( $w ) && 'PUT' === $w[0][0] && 'secret-of-1.2.1' === $secret() && Registrar::is_connected( $core ) && array( 'coinsnap' ) === t_move() && false !== get_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' ) );
+t_ok( '[B3, 6.15] the move refused: no POST, no DELETE, the secret of 1.2.1 stays (the old URL keeps verifying), tried again later',
+	1 === count( $w ) && 'PUT' === $w[0][0] && 'secret-of-1.2.1' === $secret() && Registrar::is_connected( $core ) && array( 'coinsnap' ) === array_keys( t_move() ) && false !== get_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' ) );
+t_ok( '[M8] "Connect webhook" answers not connected, with the provider\'s reason; the reason is kept for the settings page',
+	false === $r['ok'] && false !== strpos( $r['reason'], 'Too many webhook URL changes today' ) && false !== strpos( Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_error(), 'Too many webhook URL changes today' ) );
 $GLOBALS['t_calls'] = array();
 Coinsnap_Bitcoin_Crowdfunding::connect_webhook();
 t_ok( '[B3] within the hour an automatic call does not ask again', array() === $GLOBALS['t_calls'] );
@@ -250,30 +268,75 @@ $GLOBALS['t_calls'] = array();
 $r = $connect();
 $w = $writes();
 t_ok( '[B3] the 1.2.1 webhook is gone at Coinsnap ("Webhook doesn\'t exist"): one PUT, then core creates one webhook (POST)',
-	true === $r['ok'] && 2 === count( $w ) && 'PUT' === $w[0][0] && 'POST' === $w[1][0] && array() === t_move() && 'secret-of-1.2.1' !== $secret() );
+	true === $r['ok'] && 2 === count( $w ) && 'PUT' === $w[0][0] && 'POST' === $w[1][0] && array() === t_move() && 'secret-of-1.2.1' !== $secret() && '' === Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_error() );
 $GLOBALS['t_put'] = null;
 
-// BTCPay: the same move, with BTCPay's body (authorizedEvents InvoiceSettled), no secret.
+// M1: while the move was pending, core's Registrar (e.g. the BTCPay wizard) created our webhook under a new id. The
+// 1.2.1 webhook is then deleted, never moved, so exactly one of ours stays.
+$GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '101', 'secret' => 'new-secret', 'url' => $url, 'store_id' => 'STORE1' ) );
+t_set_move( array( 'coinsnap' => array( 'id' => '80', 'store' => 'STORE1' ) ) );
+$GLOBALS['t_calls'] = array();
+$GLOBALS['t_list']  = array( 200, array( array( 'id' => '101', 'url' => $url ) ) );
+$r = $connect();
+$w = $writes();
+t_ok( '[M1, 6.15] the record names a newer webhook: the 1.2.1 webhook is deleted (DELETE /webhooks/80), no PUT, no POST; one webhook of ours left',
+	true === $r['ok'] && 1 === count( $w ) && array( 'DELETE', '/webhooks/80' ) === array( $w[0][0], $w[0][1] ) && 'new-secret' === $secret() && array() === t_move() );
+
+// M1: a 1.2.1 record without a webhook id, or no usable secret: the 1.2.1 webhook is found by its old URL and deleted
+// (its secret is unknown here), then core creates ours.
+$GLOBALS['t_record'] = array();
+t_set_move( array( 'coinsnap' => array( 'id' => '', 'store' => 'STORE1' ) ) );
+$GLOBALS['t_calls'] = array();
+$GLOBALS['t_list']  = array( 200, array( array( 'id' => '81', 'url' => $old_url ), array( 'id' => '99', 'url' => 'https://other-plugin.example/hook' ) ) );
+$r = $connect();
+$w = $writes();
+t_ok( '[M1] no id and no secret: the webhook at the 1.2.1 URL is deleted, another plugin\'s is not, then one POST',
+	true === $r['ok'] && 2 === count( $w ) && array( 'DELETE', '/webhooks/81' ) === array( $w[0][0], $w[0][1] ) && 'POST' === $w[1][0] && array() === t_move() );
+
+// I2: a saved ngrok_url. On a site that is not local (1.2.1's rule: the site address has no "localhost") the move
+// never uses it; on a local site it does, as 1.2.1 did.
+$GLOBALS['t_ngrok']  = 'https://tunnel.ngrok.example';
+$not_local           = function () { return 'https://shop.example'; };
+add_filter( 'site_url', $not_local );
+$GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '82', 'secret' => 's82', 'url' => '', 'store_id' => 'STORE1' ) );
+t_set_move( array( 'coinsnap' => array( 'id' => '82', 'store' => 'STORE1' ) ) );
+$GLOBALS['t_calls'] = array();
+$GLOBALS['t_list']  = array( 400, array( 'message' => 'No webhooks found.' ) );
+Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_old_webhooks();
+$w = $writes();
+t_ok( '[I2, 6.3] site not local, ngrok_url saved: the move sends the site\'s own URL, not the tunnel',
+	1 === count( $w ) && 'PUT' === $w[0][0] && false === strpos( (string) ( $w[0][2]['url'] ?? '' ), 'ngrok' ) && 0 === strpos( (string) ( $w[0][2]['url'] ?? '' ), rtrim( home_url( '/' ), '/' ) ) );
+remove_filter( 'site_url', $not_local );
+$local = strpos( get_site_url(), 'localhost' ) !== false;
+$GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '83', 'secret' => 's83', 'url' => '', 'store_id' => 'STORE1' ) );
+t_set_move( array( 'coinsnap' => array( 'id' => '83', 'store' => 'STORE1' ) ) );
+$GLOBALS['t_calls'] = array();
+Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_old_webhooks();
+$w = $writes();
+t_ok( '[I2] local site (' . ( $local ? 'localhost' : 'NOT local, check skipped' ) . '), ngrok_url saved: the move sends the tunnel URL, as 1.2.1 did',
+	! $local || ( 1 === count( $w ) && 0 === strpos( (string) ( $w[0][2]['url'] ?? '' ), 'https://tunnel.ngrok.example/' ) ) );
+$GLOBALS['t_ngrok'] = '';
+
+// BTCPay: the same move, with BTCPay's body (authorizedEvents InvoiceSettled) and the kept secret.
 $GLOBALS['t_prov']   = 'btcpay';
 $burl                = Registrar::url( $core, 'btcpay' );
 $GLOBALS['t_record'] = array( 'btcpay' => array( 'id' => 'B9', 'secret' => 'btc-secret-of-1.2.1', 'url' => '', 'store_id' => 'BSTORE' ) );
-t_set_move( array( 'btcpay' ) );
+t_set_move( array( 'btcpay' => array( 'id' => 'B9', 'store' => 'BSTORE' ) ) );
 $GLOBALS['t_calls']  = array();
 $GLOBALS['t_list']   = array( 200, array( array( 'id' => 'B9', 'url' => $burl ) ) );
-delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' );
 $r = $connect();
 $w = $writes();
-t_ok( '[B3] btcpay: one PUT /webhooks/B9 with the new URL and InvoiceSettled, no secret; the secret of 1.2.1 kept',
+t_ok( '[B3, I1] btcpay: one PUT /webhooks/B9 with the new URL, InvoiceSettled and the kept secret; the secret of 1.2.1 kept',
 	true === $r['ok'] && 1 === count( $w ) && 'PUT' === $w[0][0] && '/webhooks/B9' === $w[0][1] && $burl === ( $w[0][2]['url'] ?? '' )
-	&& array( 'InvoiceSettled' ) === ( $w[0][2]['authorizedEvents']['specificEvents'] ?? null ) && ! isset( $w[0][2]['secret'] ) && 'btc-secret-of-1.2.1' === $secret( 'btcpay' ) );
-// A record for another store than the one in the settings is not moved (it is not this store's webhook).
+	&& array( 'InvoiceSettled' ) === ( $w[0][2]['authorizedEvents']['specificEvents'] ?? null ) && 'btc-secret-of-1.2.1' === ( $w[0][2]['secret'] ?? null ) && 'btc-secret-of-1.2.1' === $secret( 'btcpay' ) );
+// A move marked for another store than the one now in the settings is not done (it is not this store's webhook).
 $GLOBALS['t_record'] = array( 'btcpay' => array( 'id' => 'B10', 'secret' => 's', 'url' => '', 'store_id' => 'OLDSTORE' ) );
-t_set_move( array( 'btcpay' ) );
+t_set_move( array( 'btcpay' => array( 'id' => 'B10', 'store' => 'OLDSTORE' ) ) );
 $GLOBALS['t_calls']  = array();
 $GLOBALS['t_list']   = array( 200, array() );
 $connect();
-t_ok( '[B3, 6.4] a 1.2.1 record of another store is never moved; core registers for the store in the settings',
-	array() === array_filter( $GLOBALS['t_calls'], function ( $c ) { return 'PUT' === $c[0]; } ) && array() === t_move() );
+t_ok( '[B3, 6.4] a 1.2.1 webhook of another store is never moved or deleted; core registers for the store in the settings',
+	array() === array_filter( $GLOBALS['t_calls'], function ( $c ) { return in_array( $c[0], array( 'PUT', 'DELETE' ), true ); } ) && array() === t_move() );
 
 echo $GLOBALS['t_fail'] ? $GLOBALS['t_fail'] . " failed\n" : "all passed\n";
 echo $GLOBALS['t_pass'] . ' passed, ' . $GLOBALS['t_fail'] . " failed\n";

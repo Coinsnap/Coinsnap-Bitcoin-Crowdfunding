@@ -478,6 +478,13 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
             return 'ignored';
         }
 
+        // Already counted (a replay, a retry, or a donation completed before the update whose amount record is gone):
+        // nothing to do, and not a forged status.
+        if ((string) $row['status'] === 'completed') {
+            $log('info', 'already processed');
+            return 'paid';
+        }
+
         if (empty($status['paid']) || !self::invoice_pays($invoice, (int) $row['amount'], (string) $row['currency'], $provider === 'btcpay')) {
             $forged = $claimsPaid && ($invoice['additionalStatus'] ?? '') !== 'Marked';
             $log($forged ? 'security' : 'info',
@@ -486,11 +493,15 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
         }
 
         // Act once. Core's row: unpaid (or failed) -> paid, in one statement. A paid core row with a pending
-        // donation row (a request that stopped between the two updates) is finished below; a refunded one is not.
-        if (!PaymentTable::mark_paid_once($core, $invoiceId)
-            && 'paid' !== $wpdb->get_var($wpdb->prepare('SELECT payment_status FROM %i WHERE payment_invoice_id = %s', $coreTable, $invoiceId))) {
-            $log('info', 'already processed');
-            return 'paid';
+        // donation row (a request that stopped between the two updates) is finished below. Any other core status
+        // (refunded) is not counted and not reported as paid: 1.2.1 had no such state, and its status route
+        // answered "completed" only for a completed donation.
+        if (!PaymentTable::mark_paid_once($core, $invoiceId)) {
+            $coreStatus = (string) $wpdb->get_var($wpdb->prepare('SELECT payment_status FROM %i WHERE payment_invoice_id = %s', $coreTable, $invoiceId));
+            if ('paid' !== $coreStatus) {
+                $log('info', 'not counted: payment ' . preg_replace('/[^a-z]/', '', $coreStatus));
+                return 'ignored';
+            }
         }
         // The donation row only moves pending -> completed, in one statement: a webhook and a status check racing
         // on the same invoice can't both get through.

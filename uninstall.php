@@ -42,6 +42,8 @@ foreach ([
     'coinsnap_bitcoin_crowdfunding_webhook_secrets', // 1.2.1
     'coinsnap_bitcoin_crowdfunding_webhook',
     'coinsnap_bitcoin_crowdfunding_webhook_move',
+    'coinsnap_bitcoin_crowdfunding_webhook_move_error',
+    'coinsnap_bitcoin_crowdfunding_upgrade_lock',
     'coinsnap_bitcoin_crowdfunding_webhook_checked',
     'coinsnap_bitcoin_crowdfunding_upgrade_cursor',
     'coinsnap_bitcoin_crowdfunding_db_version',
@@ -63,6 +65,8 @@ foreach ([
 ] as $coinsnap_bitcoin_crowdfunding_transient) {
     delete_transient($coinsnap_bitcoin_crowdfunding_transient);
 }
+
+wp_clear_scheduled_hook('coinsnap_bitcoin_crowdfunding_purge');
 
 // The log folder coinsnap-core wrote for this plugin (wp-content/uploads/crowdfunding-logs): only its own files.
 $coinsnap_bitcoin_crowdfunding_logs = wp_upload_dir()['basedir'] . '/crowdfunding-logs';

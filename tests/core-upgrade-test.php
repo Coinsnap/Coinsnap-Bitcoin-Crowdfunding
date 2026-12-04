@@ -9,6 +9,10 @@
  * that a large table is copied 500 rows per request. The site's own options are saved first and put back at the
  * end; the rows the test writes are deleted.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -29,7 +33,7 @@ $U       = 'Coinsnap_Bitcoin_Crowdfunding_Upgrade';
 $core    = coinsnap_bitcoin_crowdfunding_core();
 $ledger  = $wpdb->prefix . 'crowdfunding_payments';
 $ctable  = $wpdb->prefix . 'coinsnap_crowdfunding_payments';
-$options = array( $U::SETTINGS_OPTION, $U::SECRETS_OPTION, $U::WEBHOOK_OPTION, $U::VERSION_OPTION, $U::CURSOR_OPTION, $U::MOVE_OPTION, $U::CHECKED_OPTION );
+$options = array( $U::SETTINGS_OPTION, $U::SECRETS_OPTION, $U::WEBHOOK_OPTION, $U::VERSION_OPTION, $U::CURSOR_OPTION, $U::MOVE_OPTION, $U::CHECKED_OPTION, $U::MOVE_ERROR );
 $saved   = array();
 foreach ( $options as $o ) {
 	$saved[ $o ] = get_option( $o, null );
@@ -51,7 +55,7 @@ register_shutdown_function( function () use ( $saved, $ledger, $ctable, $core ) 
 	for ( $i = 0; $i < 520; $i++ ) {
 		delete_option( 'coinsnap_core_inv_' . md5( $core->option_key() . '|cuBulk' . $i ) );
 	}
-	foreach ( array( 'cuOpenB', 'cuOtherC' ) as $id ) {
+	foreach ( array( 'cuOpenB', 'cuOtherC', 'cuLocked1', 'cuOldPaid', 'cuOldOpen' ) as $id ) {
 		delete_option( 'coinsnap_core_inv_' . md5( $core->option_key() . '|' . $id ) );
 	}
 } );
@@ -83,7 +87,7 @@ cu_ok( '[B1, 3.1d] the webhook secret of the configured store is carried into co
 cu_ok( '[B1, 6.4] a secret for a store that is not configured is not carried', is_array( $rec ) && ! isset( $rec['coinsnap'] ) );
 cu_ok( '[B1] the 1.2.1 secrets option is deleted', false === get_option( $U::SECRETS_OPTION ) );
 cu_ok( '[B1, Review Focus 2] core sees the webhook as connected (the old webhook keeps verifying)', Registrar::is_connected( $core ) );
-cu_ok( '[B1] the old webhook is marked to be moved to the new address once', array( 'btcpay' ) === get_option( $U::MOVE_OPTION ) );
+cu_ok( '[B1] the old webhook is marked to be moved to the new address once (its id and store)', array( 'btcpay' => array( 'id' => 'wh9', 'store' => 'S' ) ) === get_option( $U::MOVE_OPTION ), wp_json_encode( get_option( $U::MOVE_OPTION ) ) );
 
 $a = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$ctable} WHERE payment_invoice_id = %s", 'cuPaidA' ), ARRAY_A );
 $b = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$ctable} WHERE payment_invoice_id = %s", 'cuOpenB' ), ARRAY_A );
@@ -140,6 +144,63 @@ $U::run();
 $copied = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$ctable} WHERE payment_invoice_id LIKE 'cuBulk%'" );
 cu_ok( '[B1] the next request copies the rest and sets db_version 3', 520 === $copied && '3' === get_option( $U::VERSION_OPTION ), "$copied copied" );
 cu_ok( '[B1, Review Focus 1] every open donation of the large table has its amount record', is_array( get_option( 'coinsnap_core_inv_' . md5( $core->option_key() . '|cuBulk519' ) ) ) && is_array( get_option( 'coinsnap_core_inv_' . md5( $core->option_key() . '|cuBulk0' ) ) ) );
+
+// I2: 1.2.1 used a saved ngrok_url only when the site address contains "localhost"; core uses it wherever it is saved.
+$ngrok_run = function ( string $site ) use ( $U ) {
+	$f = function () use ( $site ) { return $site; };
+	add_filter( 'site_url', $f );
+	update_option( $U::SETTINGS_OPTION, array( 'payment_provider' => 'coinsnap', 'coinsnap_store_id' => 'X', 'coinsnap_api_key' => 'k', 'ngrok_url' => 'https://tunnel.ngrok.example' ) );
+	update_option( $U::VERSION_OPTION, '2', false );
+	$U::run();
+	remove_filter( 'site_url', $f );
+	$o = get_option( $U::SETTINGS_OPTION );
+	return is_array( $o ) && array_key_exists( 'ngrok_url', $o );
+};
+cu_ok( '[I2, 6.3] a site that is not local (https://shop.example): the saved ngrok_url is removed by the upgrade', false === $ngrok_run( 'https://shop.example' ) );
+cu_ok( '[I2] a local site (http://localhost:8080): the saved ngrok_url is kept, as 1.2.1 used it there', true === $ngrok_run( 'http://localhost:8080' ) );
+
+// M4: one request at a time. A fresh lock held by another request: this request copies nothing; a lock older
+// than two minutes (a request that died) is taken over; the lock is released afterwards.
+global $wpdb;
+$wpdb->query( "DELETE FROM {$ledger} WHERE payment_id = 'cuLocked1'" );
+$wpdb->insert( $ledger, array( 'payment_id' => 'cuLocked1', 'crowdfunding_id' => '12', 'amount' => 900, 'currency' => 'SATS', 'status' => 'pending' ) );
+update_option( $U::VERSION_OPTION, '2', false );
+update_option( $U::CURSOR_OPTION, (int) $wpdb->insert_id - 1, false ); // only this row left to copy
+$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)", $U::LOCK_OPTION, (string) time() ) );
+$U::run();
+$locked_copy = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$ctable} WHERE payment_invoice_id = %s", 'cuLocked1' ) );
+cu_ok( '[M4] while another request holds the lock, run() copies nothing and leaves the version', '0' === (string) $locked_copy && '2' === get_option( $U::VERSION_OPTION ) );
+$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s", (string) ( time() - 600 ), $U::LOCK_OPTION ) );
+$U::run();
+$copied = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$ctable} WHERE payment_invoice_id = %s", 'cuLocked1' ) );
+$left   = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name = %s", $U::LOCK_OPTION ) );
+cu_ok( '[M4] a stale lock is taken over: the row is copied, the version set, the lock released', '1' === (string) $copied && '3' === get_option( $U::VERSION_OPTION ) && '0' === (string) $left );
+cu_ok( '[M4] two takeovers of the same stale lock: only one wins', ( function () use ( $U, $wpdb ) {
+	$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $U::LOCK_OPTION, (string) ( time() - 600 ) ) );
+	$a = $U::lock();
+	$b = $U::lock();
+	$U::unlock();
+	return true === $a && false === $b;
+} )() );
+
+// M3: core's clean-up of old amount records runs from a daily event of the plugin.
+cu_ok( '[M3] the daily clean-up event is scheduled', false !== wp_next_scheduled( 'coinsnap_bitcoin_crowdfunding_purge' ) );
+$wpdb->query( "DELETE FROM {$ctable} WHERE payment_invoice_id IN ('cuOldPaid', 'cuOldOpen')" );
+foreach ( array( 'cuOldPaid' => 'paid', 'cuOldOpen' => 'unpaid' ) as $id => $st ) {
+	$wpdb->insert( $ctable, array( 'source_id' => 12, 'transaction_id' => $id, 'customer_name' => '', 'customer_email' => '', 'amount' => 10, 'currency' => 'SATS', 'payment_provider' => 'coinsnap', 'payment_invoice_id' => $id, 'payment_status' => $st ) );
+	\CoinsnapCore\Webhook\InvoiceCheck::record( $core, $id, '10.00000000', 'SATS' );
+	$key = 'coinsnap_core_inv_' . md5( $core->option_key() . '|' . $id );
+	$rec = get_option( $key );
+	$rec['t'] = time() - 100 * DAY_IN_SECONDS;
+	update_option( $key, $rec, false );
+	$idx = get_option( 'coinsnap_core_inv_index_' . md5( $core->option_key() ) );
+	$idx[ $id ] = $rec['t'];
+	update_option( 'coinsnap_core_inv_index_' . md5( $core->option_key() ), $idx, false );
+}
+do_action( 'coinsnap_bitcoin_crowdfunding_purge' );
+cu_ok( '[M3] the event removes a paid donation\'s record older than 90 days and keeps an unpaid one (core: a year)',
+	false === get_option( 'coinsnap_core_inv_' . md5( $core->option_key() . '|cuOldPaid' ) ) && is_array( get_option( 'coinsnap_core_inv_' . md5( $core->option_key() . '|cuOldOpen' ) ) ) );
+delete_option( 'coinsnap_core_inv_' . md5( $core->option_key() . '|cuOldOpen' ) );
 
 // Activation of an already moved site does not set the version back.
 coinsnap_bitcoin_crowdfunding_create_crowdfunding_payments_table();

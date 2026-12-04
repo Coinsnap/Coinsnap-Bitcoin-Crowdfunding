@@ -68,8 +68,22 @@ function coinsnap_bitcoin_crowdfunding_rest_url_prefix($prefix){
 }
 
 function coinsnap_bitcoin_crowdfunding_deactivate(){
+    wp_clear_scheduled_hook('coinsnap_bitcoin_crowdfunding_purge');
     flush_rewrite_rules();
 }
+
+// Once a day: core's clean-up of old amount records (core runs it only inside Registrar::ensure(), which this
+// plugin calls on administrators' actions only). Unpaid donations keep their record for a year (core's rule).
+add_action('coinsnap_bitcoin_crowdfunding_purge', function () {
+    if (coinsnap_bitcoin_crowdfunding_core_ok()) {
+        \CoinsnapCore\Webhook\InvoiceCheck::purge(coinsnap_bitcoin_crowdfunding_core());
+    }
+});
+add_action('init', function () {
+    if (!wp_next_scheduled('coinsnap_bitcoin_crowdfunding_purge') && coinsnap_bitcoin_crowdfunding_core_ok()) {
+        wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', 'coinsnap_bitcoin_crowdfunding_purge');
+    }
+});
 
 // '2': the donation table with its unique key (1.2.0); '3': moved to coinsnap-core (Coinsnap_Bitcoin_Crowdfunding_Upgrade).
 define('COINSNAP_BITCOIN_CROWDFUNDING_DB_VERSION', '3');
@@ -157,7 +171,9 @@ class Coinsnap_Bitcoin_Crowdfunding
         }
         Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_old_webhooks();
         if (Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_pending($provider)) {
-            return ['ok' => \CoinsnapCore\Webhook\Registrar::is_connected($core), 'changed' => false, 'reason' => 'the webhook of version 1.2.1 could not be moved yet', 'status' => 0];
+            // Not "connected": the provider still sends to the 1.2.1 address (which keeps working) and refused the move.
+            $why = Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_error();
+            return ['ok' => false, 'changed' => false, 'reason' => 'the webhook of version 1.2.1 could not be moved to the new address yet' . ($why !== '' ? ': ' . $why : ''), 'status' => 0];
         }
         if ($now) {
             delete_transient(\CoinsnapCore\Webhook\Registrar::backoff_key($core));
@@ -551,3 +567,21 @@ add_action('plugins_loaded', function () {
         \CoinsnapCore\Auth\BTCPayAuthorizer::register_callback(coinsnap_bitcoin_crowdfunding_core());
     }
 });
+
+// Core's callback connects the webhook with the Registrar, which does not know the 1.2.1 address: a 1.2.1 webhook
+// still to be moved is handed over first (only for a callback core will accept: its one-time state exists), so
+// the site ends with one webhook. If the move is refused now, the next try deletes the 1.2.1 webhook instead.
+add_action('template_redirect', function () {
+    global $wp_query;
+    if (!isset($wp_query->query_vars['crowdfunding-btcpay-settings-callback']) || !coinsnap_bitcoin_crowdfunding_core_ok()
+        || array() === Coinsnap_Bitcoin_Crowdfunding_Upgrade::moves()) {
+        return;
+    }
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- the one-time state is the token; core checks and uses it.
+    $state = isset($_GET['state']) ? preg_replace('/[^A-Za-z0-9]/', '', (string) wp_unslash($_GET['state'])) : '';
+    if ($state === '' || false === get_transient(\CoinsnapCore\Auth\BTCPayAuthorizer::state_key($state))) {
+        return;
+    }
+    delete_transient(Coinsnap_Bitcoin_Crowdfunding_Upgrade::MOVE_WAIT);
+    Coinsnap_Bitcoin_Crowdfunding_Upgrade::move_old_webhooks();
+}, 1);

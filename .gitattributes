@@ -1,0 +1,4 @@
+# Not part of the plugin as released: tests and local test evidence.
+/tests export-ignore
+/docker-evidence export-ignore
+/.superpowers export-ignore

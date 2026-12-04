@@ -93,6 +93,24 @@ $WP option update $O "$S0" --format=json >/dev/null
 code=$(page "$SUB" coinsnap-bitcoin-crowdfunding subset)
 t '[3.6c] a subscriber does not get the settings page' "$(yes_if sh -c "test '$code' != 200 || ! grep -q 'payment_provider' '$TMP/subset.html'")" "HTTP $code"
 
+# M8: a 1.2.1 webhook whose move the provider refused is shown as such, with the reason, not as "connected".
+MOVE='{"coinsnap":{"id":"77","store":"STORE1"}}'
+$WP option update coinsnap_bitcoin_crowdfunding_webhook_move "$MOVE" --format=json >/dev/null
+$WP option update coinsnap_bitcoin_crowdfunding_webhook_move_error 'Too many webhook URL changes today.' >/dev/null
+$WP transient set coinsnap_bitcoin_crowdfunding_webhook_move_wait 1 3600 >/dev/null
+$WP option patch update coinsnap_bitcoin_crowdfunding_options payment_provider coinsnap >/dev/null
+code=$(page "$ADMIN" coinsnap-bitcoin-crowdfunding pend)
+t '[M8] a refused move: the settings page says the webhook is still at the old address and gives the reason' "$(yes_if sh -c "grep -q 'still at the address of the previous version' '$TMP/pend.html' && grep -q 'Too many webhook URL changes today.' '$TMP/pend.html' && ! grep -q 'Webhook: connected' '$TMP/pend.html'")" "HTTP $code"
+$WP option delete coinsnap_bitcoin_crowdfunding_webhook_move coinsnap_bitcoin_crowdfunding_webhook_move_error >/dev/null
+$WP transient delete coinsnap_bitcoin_crowdfunding_webhook_move_wait >/dev/null
+$WP option update coinsnap_bitcoin_crowdfunding_options "$S0" --format=json >/dev/null
+
+# M5: the test files do nothing when requested over HTTP.
+for f in core-bundle-test.php static-checks-test.php security-rows-test.php; do
+	BODY=$(curl -s "$BASE/wp-content/plugins/coinsnap-bitcoin-crowdfunding/tests/$f?x+--verify")
+	t "[M5] GET tests/$f over HTTP runs nothing (empty answer)" "$(yes_if test -z "$BODY")" "$(printf '%s' "$BODY" | head -c 120)"
+done
+
 # ------------------------------------------------------------------------------------------ Logs
 $WP eval 'coinsnap_bitcoin_crowdfunding_log("security", "bad signature", "ASlogInvoice1");' >/dev/null
 code=$(page "$ADMIN" coinsnap-bitcoin-crowdfunding-logs logs)

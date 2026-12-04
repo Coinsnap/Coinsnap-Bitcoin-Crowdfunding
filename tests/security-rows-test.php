@@ -16,6 +16,10 @@
  * Log lines are read from the PHP error log (1.2.1 writes there) and from uploads/crowdfunding-logs (coinsnap-core's
  * log). Everything the test creates is deleted at the end. Each check names its ledger row in brackets.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -384,6 +388,18 @@ sr_ok( '[6.7] two invoices for one campaign: paying the first counts it, the sec
 sr_set( $second, array( 'status' => 'Expired' ) );
 sr_webhook( 'coinsnap', $second, 'Expired' );
 sr_ok( '[6.8] the second invoice expiring leaves the first one counted', 'completed' === sr_status( $first ) && 'pending' === sr_status( $second ) );
+
+// [M2, 3.5c] A replay of a donation counted long ago (no amount record any more, core's first-day window over) is
+// "already processed", never a SECURITY "forged status" (which tells the merchant the secret leaked).
+delete_option( 'coinsnap_core_inv_' . md5( 'coinsnap_bitcoin_crowdfunding_options|' . $first ) );
+$since = function () { return time() - 3 * DAY_IN_SECONDS; };
+add_filter( 'pre_option_coinsnap_core_records_since', $since );
+$mark = sr_log_mark();
+$st   = sr_webhook( 'coinsnap', $first );
+remove_filter( 'pre_option_coinsnap_core_records_since', $since );
+$log  = sr_log_since( $mark );
+sr_ok( '[M2, 3.5c] replay of a donation completed long ago (no amount record): 200, logged as already processed, not as forged status, counted once',
+	200 === $st && false !== strpos( $log, 'reason=already processed' ) && false === strpos( $log, 'forged status' ) && 'completed' === sr_status( $first ) && 1 === sr_donor_posts( $first ), "HTTP $st" );
 
 // [6.9] Payment records live in the database: clearing every cache and transient between start and payment changes nothing.
 list( , $c1 ) = sr_pending( 'coinsnap', 4200 );

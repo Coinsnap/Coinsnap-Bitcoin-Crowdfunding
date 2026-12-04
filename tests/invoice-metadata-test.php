@@ -10,6 +10,10 @@
  * The plugin's settings and webhook secrets are replaced through pre_option filters only (never
  * written), and everything the test creates is deleted at the end.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }

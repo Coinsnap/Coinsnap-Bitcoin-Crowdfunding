@@ -12,6 +12,10 @@
  * directory and checks that the result is byte-identical to the committed copy (needs network and
  * Composer; set COMPOSER_BIN to use another binary than "composer").
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 
 $GLOBALS['t_pass'] = 0;
 $GLOBALS['t_fail'] = 0;
@@ -170,6 +174,19 @@ t( 'no plugin PHP file outside vendor/ contains the old path' . ( $old_refs ? ':
 t( 'no plugin PHP file outside vendor/ reads COINSNAP_CORE_PLUGIN_URL, _PLUGIN_DIR or _VERSION' . ( $consts ? ': ' . implode( ', ', $consts ) : '' ), array() === $consts );
 // uninstall.php runs without the main file, so it includes the core's bootstrap itself (core README).
 t( "only $main_file (and uninstall.php) include $include" . ( $includes ? ' (found: ' . implode( ', ', $includes ) . ')' : '' ), in_array( $main_file, $includes, true ) && array() === array_diff( $includes, array( $main_file, 'uninstall.php' ) ) );
+
+// Release archives: tests/ and docker-evidence/ stay out of the GitHub zip and the wordpress.org build.
+$attr = is_file( $root . '/.gitattributes' ) ? (string) file_get_contents( $root . '/.gitattributes' ) : '';
+$dist = is_file( $root . '/.distignore' ) ? (string) file_get_contents( $root . '/.distignore' ) : '';
+t( '.gitattributes marks /tests and /docker-evidence export-ignore', 1 === preg_match( '#^/tests\s+export-ignore#m', $attr ) && 1 === preg_match( '#^/docker-evidence\s+export-ignore#m', $attr ) );
+t( '.distignore lists /tests and /docker-evidence', 1 === preg_match( '#^/tests$#m', $dist ) && 1 === preg_match( '#^/docker-evidence$#m', $dist ) );
+$unguarded = array();
+foreach ( glob( $root . '/tests/*.php' ) as $tf ) {
+	if ( false === strpos( (string) file_get_contents( $tf ), "if ( 'cli' !== PHP_SAPI )" ) ) {
+		$unguarded[] = basename( $tf );
+	}
+}
+t( 'every PHP test stops unless run from the command line' . ( $unguarded ? ': ' . implode( ', ', $unguarded ) : '' ), array() === $unguarded );
 
 // --verify: a fresh install from the lock gives the committed copy.
 if ( $verify ) {

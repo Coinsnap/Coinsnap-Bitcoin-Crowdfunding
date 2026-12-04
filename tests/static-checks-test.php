@@ -6,6 +6,10 @@
  * Looks at the plugin's own files only (vendor/, tests/, docker-evidence/ and dot-directories are left out: the
  * bundled core has its own tests). Each check names its row in the parity ledger in brackets.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 
 $GLOBALS['s_pass'] = 0;
 $GLOBALS['s_fail'] = 0;

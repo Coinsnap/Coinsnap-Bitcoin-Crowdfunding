@@ -54,6 +54,10 @@
  *
  * Another recording can be compared with PARITY_FIXTURE=/path/to/file.json.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }

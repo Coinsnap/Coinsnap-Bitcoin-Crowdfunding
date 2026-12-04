@@ -9,6 +9,10 @@
  * webhook record, log folder) is checked where it exists. Settings, the webhook record and the tables are put back
  * at the end, so the site keeps working for the next test.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }

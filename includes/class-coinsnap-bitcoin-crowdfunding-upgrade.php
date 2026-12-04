@@ -17,7 +17,8 @@ use CoinsnapCore\Webhook\Registrar;
 /**
  * Runs on plugins_loaded while the option coinsnap_bitcoin_crowdfunding_db_version is below '3' and the running
  * core is usable:
- *  1. settings: provider -> payment_provider, btcpay_url -> btcpay_host (old keys removed, other keys kept);
+ *  1. settings: provider -> payment_provider, btcpay_url -> btcpay_host (old keys removed, other keys kept); a saved
+ *     ngrok_url is removed unless the site is local (1.2.1 used it only then; core uses it everywhere);
  *  2. webhook secrets: coinsnap_bitcoin_crowdfunding_webhook_secrets ("<provider>:<store>" => secret, webhook_id)
  *     -> core's record coinsnap_bitcoin_crowdfunding_webhook (provider => id, secret, url '', store_id), for each
  *     provider whose saved store is the one the secret was made for; the old option is deleted;
@@ -26,13 +27,14 @@ use CoinsnapCore\Webhook\Registrar;
  *  4. for every pending row, core's amount record (the sats it asked for), so a payment that arrives after the
  *     update is checked against the amount it was created for;
  *  5. db_version '3'. The donation table stays the plugin's ledger (totals, donor lists, shoutouts).
- * Each step can run again without changing anything.
+ * Each step can run again without changing anything. One request at a time runs it (a lock in the options table).
  *
  * Webhooks registered by 1.2.1 point to .../coinsnap-bitcoin-crowdfunding/v1/webhook (no provider at the end),
  * which core's Registrar does not take for this plugin's own route: it would create a second webhook and leave the
- * old one. So the old webhook is moved once (one PUT of the URL and the events, its secret kept), on an
- * administrator's admin page, before the Registrar is asked; the old URL stays served for webhooks already on
- * their way (see Coinsnap_Bitcoin_Crowdfunding_Webhooks).
+ * old one. So the old webhook is moved once (one PUT of the URL, the events and the kept secret), on an
+ * administrator's admin page or just before core's BTCPay callback, before the Registrar is asked; a 1.2.1 webhook
+ * the saved record does not name is deleted instead. The old URL stays served for webhooks already on their way
+ * and for a provider that refused the move (see Coinsnap_Bitcoin_Crowdfunding_Webhooks).
  */
 class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 
@@ -42,8 +44,13 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 	const SECRETS_OPTION  = 'coinsnap_bitcoin_crowdfunding_webhook_secrets';
 	const WEBHOOK_OPTION  = 'coinsnap_bitcoin_crowdfunding_webhook';
 	const CURSOR_OPTION   = 'coinsnap_bitcoin_crowdfunding_upgrade_cursor';
-	/** Providers whose 1.2.1 webhook still points to the old URL: [ provider, ... ]. */
+	/** The 1.2.1 webhooks still to be moved: [ provider => [ 'id' => webhook id ('' = find it by its old URL), 'store' => store ID ] ]. */
 	const MOVE_OPTION = 'coinsnap_bitcoin_crowdfunding_webhook_move';
+	/** Why the last move was refused (plain text, for the settings page); deleted once every move is done. */
+	const MOVE_ERROR = 'coinsnap_bitcoin_crowdfunding_webhook_move_error';
+	/** Held while run() copies a batch, so two requests do not copy the same rows; taken over after LOCK_SECONDS. */
+	const LOCK_OPTION  = 'coinsnap_bitcoin_crowdfunding_upgrade_lock';
+	const LOCK_SECONDS = 120;
 	/** After a refused move, wait this long before asking the provider again (guide 6.15: changes are limited per day). */
 	const MOVE_WAIT = 'coinsnap_bitcoin_crowdfunding_webhook_move_wait';
 	/** Set once core's Registrar checked the webhook on an administrator's first admin page after the update. */
@@ -70,9 +77,13 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 	}
 
 	public static function run(): void {
+		if ( ! self::lock() ) {
+			return; // Another request is running this step; the next request goes on where it stops.
+		}
 		self::$running = true;
 		try {
 			self::rename_settings();
+			self::drop_foreign_ngrok();
 			self::carry_webhook_secrets();
 			PaymentTable::activate( coinsnap_bitcoin_crowdfunding_core() );
 			if ( self::copy_rows() ) {
@@ -81,7 +92,50 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 			}
 		} finally {
 			self::$running = false;
+			self::unlock();
 		}
+	}
+
+	/**
+	 * Take the upgrade lock: one row in the options table, inserted only if absent (the database decides, so
+	 * two requests at the same moment cannot both get it). A lock older than LOCK_SECONDS (a request that died)
+	 * is taken over by exactly one request.
+	 */
+	public static function lock(): bool {
+		global $wpdb;
+		$now = (string) time();
+		if ( 1 === (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", self::LOCK_OPTION, $now ) ) ) {
+			return true;
+		}
+		$since = (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK_OPTION ) );
+		if ( '' === $since || time() - (int) $since < self::LOCK_SECONDS ) {
+			return false;
+		}
+		return 1 === (int) $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $now, self::LOCK_OPTION, $since ) );
+	}
+
+	public static function unlock(): void {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s", self::LOCK_OPTION ) );
+	}
+
+	/** The rule of 1.2.1 for ngrok_url: used only when the site address contains "localhost". */
+	public static function local_site(): bool {
+		return false !== strpos( (string) get_site_url(), 'localhost' );
+	}
+
+	/**
+	 * 1b. 1.2.1 used a saved ngrok_url only on a local site; core uses it wherever it is saved. A value left from
+	 * a site built on localhost and moved to its real address would send the webhook to the tunnel, so it is
+	 * removed here when the site is not local (a local site keeps it).
+	 */
+	private static function drop_foreign_ngrok(): void {
+		$o = get_option( self::SETTINGS_OPTION, null );
+		if ( ! is_array( $o ) || ! array_key_exists( 'ngrok_url', $o ) || self::local_site() ) {
+			return;
+		}
+		unset( $o['ngrok_url'] );
+		update_option( self::SETTINGS_OPTION, $o );
 	}
 
 	/** 1. provider -> payment_provider, btcpay_url -> btcpay_host. */
@@ -105,7 +159,11 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 		update_option( self::SETTINGS_OPTION, $o );
 	}
 
-	/** 2. The 1.2.1 secrets -> core's webhook record, and which webhooks must still be moved to the new URL. */
+	/**
+	 * 2. The 1.2.1 secrets -> core's webhook record, and the 1.2.1 webhooks that must be moved to the new URL:
+	 * for each provider with a store in the settings, the webhook id the 1.2.1 secret was saved with, or ''
+	 * (no usable secret: the webhook is looked up by its old URL and, its secret being unknown, deleted).
+	 */
 	private static function carry_webhook_secrets(): void {
 		$old = get_option( self::SECRETS_OPTION, null );
 		if ( null === $old ) {
@@ -114,23 +172,24 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 		$s      = coinsnap_bitcoin_crowdfunding_settings();
 		$record = get_option( self::WEBHOOK_OPTION, array() );
 		$record = is_array( $record ) ? $record : array();
-		$move   = get_option( self::MOVE_OPTION, array() );
-		$move   = is_array( $move ) ? $move : array();
+		$move   = self::moves();
 		foreach ( array( 'coinsnap', 'btcpay' ) as $provider ) {
 			$store = trim( (string) ( $s[ $provider . '_store_id' ] ?? '' ) );
-			$entry = ( is_array( $old ) && '' !== $store ) ? ( $old[ $provider . ':' . $store ] ?? null ) : null;
-			if ( isset( $record[ $provider ] ) || ! is_array( $entry ) || ! is_string( $entry['secret'] ?? null ) || '' === $entry['secret'] ) {
+			$key   = (string) ( $s[ $provider . '_api_key' ] ?? '' );
+			if ( '' === $store || '' === $key || isset( $move[ $provider ] ) ) {
 				continue;
 			}
-			$record[ $provider ] = array(
-				'id'       => (string) ( $entry['webhook_id'] ?? '' ),
-				'secret'   => $entry['secret'],
-				'url'      => '',
-				'store_id' => $store,
-			);
-			if ( '' !== $record[ $provider ]['id'] && ! in_array( $provider, $move, true ) ) {
-				$move[] = $provider;
+			$entry = is_array( $old ) ? ( $old[ $provider . ':' . $store ] ?? null ) : null;
+			$id    = is_array( $entry ) ? (string) ( $entry['webhook_id'] ?? '' ) : '';
+			if ( ! isset( $record[ $provider ] ) && is_array( $entry ) && is_string( $entry['secret'] ?? null ) && '' !== $entry['secret'] ) {
+				$record[ $provider ] = array(
+					'id'       => $id,
+					'secret'   => $entry['secret'],
+					'url'      => '',
+					'store_id' => $store,
+				);
 			}
+			$move[ $provider ] = array( 'id' => $id, 'store' => $store );
 		}
 		if ( array() !== $record ) {
 			update_option( self::WEBHOOK_OPTION, $record, false );
@@ -156,14 +215,19 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 			return false; // Not read: try again on the next request, never mark it done.
 		}
 		$provider = coinsnap_bitcoin_crowdfunding_settings()['payment_provider'];
+		$start    = $cursor;
+		$done     = true;
 		foreach ( $rows as $row ) {
 			if ( ! self::ensure_core_row( $row, $provider ) ) {
-				return false; // Stop at the first row that could not be written; the next request starts there.
+				$done = false; // Stop at the first row that could not be written; the next request starts there.
+				break;
 			}
 			$cursor = (int) $row['id'];
-			update_option( self::CURSOR_OPTION, $cursor, false );
 		}
-		return count( $rows ) < self::BATCH;
+		if ( $cursor !== $start ) {
+			update_option( self::CURSOR_OPTION, $cursor, false ); // once per batch
+		}
+		return $done && count( $rows ) < self::BATCH;
 	}
 
 	/**
@@ -242,22 +306,62 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 	 * The webhook of 1.2.1: moved once to the new URL, then core's Registrar takes over.
 	 * ------------------------------------------------------------------------------------------------------------- */
 
+	/** The pending moves, [ provider => [ id, store ] ]. */
+	public static function moves(): array {
+		$move = get_option( self::MOVE_OPTION, array() );
+		$out  = array();
+		foreach ( is_array( $move ) ? $move : array() as $provider => $m ) {
+			if ( in_array( $provider, array( 'coinsnap', 'btcpay' ), true ) && is_array( $m ) ) {
+				$out[ $provider ] = array( 'id' => (string) ( $m['id'] ?? '' ), 'store' => (string) ( $m['store'] ?? '' ) );
+			}
+		}
+		return $out;
+	}
+
 	/** Whether the 1.2.1 webhook of this provider still has to be moved before the Registrar may run for it. */
 	public static function move_pending( string $provider ): bool {
-		$move = get_option( self::MOVE_OPTION, array() );
-		return is_array( $move ) && in_array( $provider, $move, true );
+		return isset( self::moves()[ $provider ] );
+	}
+
+	/** Why the last move was refused ('' when none is pending). */
+	public static function move_error(): string {
+		$e = get_option( self::MOVE_ERROR, '' );
+		return is_string( $e ) ? $e : '';
+	}
+
+	/** Where 1.2.1 registered its webhook (its rule: the saved ngrok_url only on a local site). */
+	public static function old_url(): string {
+		$o     = get_option( self::SETTINGS_OPTION, array() );
+		$ngrok = is_array( $o ) ? (string) ( $o['ngrok_url'] ?? '' ) : '';
+		$path  = 'wp-json/coinsnap-bitcoin-crowdfunding/v1/webhook';
+		if ( '' !== $ngrok && self::local_site() ) {
+			return rtrim( $ngrok, '/' ) . '/' . $path;
+		}
+		return rtrim( (string) home_url( '/' ), '/' ) . '/' . $path;
+	}
+
+	/** Where the webhook moves to: core's URL; never a saved ngrok_url on a site that is not local. */
+	public static function new_url( string $provider ): string {
+		$core = coinsnap_bitcoin_crowdfunding_core();
+		return self::local_site() ? Registrar::url( $core, $provider ) : (string) rest_url( $core->rest_namespace() . '/webhook/' . $provider );
 	}
 
 	/**
-	 * Move each 1.2.1 webhook to core's URL for its provider: one PUT of the URL and the events (no secret: the
-	 * provider keeps the one it signs with, which the upgrade carried over). Runs on an administrator's request only
-	 * (callers check manage_options). A webhook the provider no longer has is forgotten (the Registrar creates a new
-	 * one); a refused or failed request is tried again after an hour, and until then the old URL keeps receiving.
-	 * Only the webhook whose id the saved record holds, for the store it was made for, is touched.
+	 * Hand the 1.2.1 webhooks over to core, once, before core's Registrar runs for that provider (callers check
+	 * manage_options, or a BTCPay callback state core will accept). Only this plugin's own webhook, the one the
+	 * 1.2.1 record names (or, without a usable record, the one listed under the 1.2.1 URL), at the store it was
+	 * made for, is ever touched:
+	 *  - the saved record names it and has its secret: one PUT with the URL, the events and that secret (as 1.2.1
+	 *    sent it on every PUT), so the provider signs with the secret the site keeps; a secret in the reply wins;
+	 *  - otherwise (its secret is unknown, or the Registrar has meanwhile created our webhook under another id):
+	 *    it is deleted, so exactly one webhook of ours stays;
+	 *  - the provider no longer has it (Coinsnap 400 "Webhook doesn't exist", 404): forgotten.
+	 * Any other answer leaves everything as it is: the old URL keeps receiving, the reason is kept for the
+	 * settings page, and the next try is an hour later.
 	 */
 	public static function move_old_webhooks(): void {
-		$move = get_option( self::MOVE_OPTION, array() );
-		if ( ! is_array( $move ) || array() === $move || false !== get_transient( self::MOVE_WAIT ) || ! coinsnap_bitcoin_crowdfunding_core_ok() ) {
+		$move = self::moves();
+		if ( array() === $move || false !== get_transient( self::MOVE_WAIT ) || ! coinsnap_bitcoin_crowdfunding_core_ok() ) {
 			return;
 		}
 		$core   = coinsnap_bitcoin_crowdfunding_core();
@@ -265,61 +369,122 @@ class Coinsnap_Bitcoin_Crowdfunding_Upgrade {
 		$all    = get_option( $core->webhook_key(), array() );
 		$all    = is_array( $all ) ? $all : array();
 		$events = array_values( array_filter( (array) $core->get( 'webhook_events', array() ), 'is_string' ) );
-		foreach ( $move as $i => $provider ) {
-			$record = ( isset( $all[ $provider ] ) && is_array( $all[ $provider ] ) ) ? $all[ $provider ] : array();
+		$error  = '';
+		foreach ( $move as $provider => $m ) {
 			$btcpay = 'btcpay' === $provider;
 			$base   = $btcpay ? rtrim( (string) $s['btcpay_host'], '/' ) : rtrim( (string) ( $s['coinsnap_api_base'] ? $s['coinsnap_api_base'] : 'https://app.coinsnap.io' ), '/' );
 			$key    = (string) ( $btcpay ? $s['btcpay_api_key'] : $s['coinsnap_api_key'] );
 			$store  = trim( (string) ( $btcpay ? $s['btcpay_store_id'] : $s['coinsnap_store_id'] ) );
-			if ( '' === (string) ( $record['id'] ?? '' ) || ( $record['store_id'] ?? '' ) !== $store || '' === $base || '' === $key || '' === $store ) {
-				unset( $move[ $i ] ); // Nothing of ours to move for the store in the settings: the Registrar decides.
+			if ( '' === $base || '' === $key || '' === $store || $m['store'] !== $store ) {
+				unset( $move[ $provider ] ); // Another store now: its old webhook is not reachable with these credentials.
 				continue;
 			}
-			$url  = Registrar::url( $core, $provider );
-			$body = $btcpay
-				? array(
-					'url'                 => $url,
-					'enabled'             => true,
-					'automaticRedelivery' => true,
-					'authorizedEvents'    => array(
-						'everything'     => false,
-						'specificEvents' => array_map(
-							function ( $e ) {
-								return 'New' === $e ? 'InvoiceCreated' : 'Invoice' . $e;
-							},
-							$events
+			$api = function ( string $method, string $path, ?array $body = null ) use ( $base, $key, $store, $btcpay ): array {
+				$headers = array( 'Authorization' => 'token ' . $key, 'Content-Type' => 'application/json', 'accept' => 'application/json' );
+				if ( ! $btcpay ) {
+					$headers['X-Api-Key'] = $key;
+				}
+				$args = array( 'method' => $method, 'headers' => $headers, 'timeout' => 20 );
+				if ( null !== $body ) {
+					$args['body'] = wp_json_encode( $body );
+				}
+				$res  = wp_remote_request( $base . '/api/v1/stores/' . rawurlencode( $store ) . '/webhooks' . $path, $args );
+				$text = is_wp_error( $res ) ? '' : (string) wp_remote_retrieve_body( $res );
+				$json = json_decode( $text, true );
+				return array( is_wp_error( $res ) ? 0 : (int) wp_remote_retrieve_response_code( $res ), $text, is_array( $json ) ? $json : array() );
+			};
+			$record = ( isset( $all[ $provider ] ) && is_array( $all[ $provider ] ) ) ? $all[ $provider ] : array();
+			$secret = is_string( $record['secret'] ?? null ) ? $record['secret'] : '';
+			$fail   = function ( int $code, string $text, array $json, string $what ) use ( $key, $secret, $provider ): string {
+				$msg  = is_string( $json['message'] ?? null ) ? $json['message'] : '';
+				$safe = ( '' !== $key && false !== strpos( $text, $key ) ) || ( '' !== $secret && false !== strpos( $text, $secret ) ) ? 'refused' : mb_substr( trim( sanitize_text_field( $msg ) ), 0, 200 );
+				coinsnap_bitcoin_crowdfunding_log( 'error', 'webhook move failed', '', sprintf( 'provider=%s step=%s status=%d message=%s', $provider, $what, $code, '' !== $safe ? $safe : '-' ) );
+				return ( 0 === $code || $code >= 500 ) ? 'API unavailable' : ( '' !== $safe ? $safe : 'refused (HTTP ' . $code . ')' );
+			};
+
+			$old_id = $m['id'];
+			if ( '' === $old_id ) {
+				list( $code, $text, $json ) = $api( 'GET', '' );
+				if ( ! $btcpay && 400 === $code && 'No webhooks found.' === ( $json['message'] ?? '' ) ) {
+					unset( $move[ $provider ] );
+					continue;
+				}
+				if ( $code < 200 || $code >= 300 || '[' !== substr( ltrim( $text ), 0, 1 ) ) {
+					$error = $fail( $code, $text, $json, 'list' );
+					continue;
+				}
+				foreach ( $json as $w ) {
+					if ( is_array( $w ) && ( $w['url'] ?? '' ) === self::old_url() && is_string( $w['id'] ?? null ) ) {
+						$old_id = $w['id'];
+						break;
+					}
+				}
+				if ( '' === $old_id ) {
+					unset( $move[ $provider ] ); // Nothing of 1.2.1 left at the provider.
+					continue;
+				}
+			}
+
+			$named = $old_id === (string) ( $record['id'] ?? '' ) && '' !== $secret && ( $record['store_id'] ?? '' ) === $store;
+			if ( $named ) {
+				$url  = self::new_url( $provider );
+				$body = $btcpay
+					? array(
+						'url'                 => $url,
+						'enabled'             => true,
+						'automaticRedelivery' => true,
+						'authorizedEvents'    => array(
+							'everything'     => false,
+							'specificEvents' => array_map(
+								function ( $e ) {
+									return 'New' === $e ? 'InvoiceCreated' : 'Invoice' . $e;
+								},
+								$events
+							),
 						),
-					),
-				)
-				: array( 'url' => $url, 'events' => $events );
-			$headers = array( 'Authorization' => 'token ' . $key, 'Content-Type' => 'application/json', 'accept' => 'application/json' );
-			if ( ! $btcpay ) {
-				$headers['X-Api-Key'] = $key;
+						'secret'              => $secret,
+					)
+					: array( 'url' => $url, 'events' => $events, 'secret' => $secret );
+				list( $code, $text, $json ) = $api( 'PUT', '/' . rawurlencode( $old_id ), $body );
+				if ( $code >= 200 && $code < 300 ) {
+					$record['url'] = $url;
+					if ( is_string( $json['secret'] ?? null ) && '' !== $json['secret'] && $json['secret'] !== $secret ) {
+						$record['secret'] = $json['secret']; // The provider says it signs with this one.
+					}
+					$all[ $provider ] = $record;
+					update_option( $core->webhook_key(), $all, false );
+					unset( $move[ $provider ] );
+					coinsnap_bitcoin_crowdfunding_log( 'error', 'webhook moved to the new address', '', sprintf( 'provider=%s status=%d', $provider, $code ) );
+					continue;
+				}
+				$gone = ( $btcpay && 404 === $code ) || ( ! $btcpay && 400 === $code && "Webhook doesn't exist" === ( $json['message'] ?? '' ) );
+				if ( $gone ) {
+					unset( $move[ $provider ] ); // The provider no longer has it: the Registrar creates a new one.
+					coinsnap_bitcoin_crowdfunding_log( 'error', 'old webhook not found at the provider', '', sprintf( 'provider=%s status=%d', $provider, $code ) );
+					continue;
+				}
+				$error = $fail( $code, $text, $json, 'move' );
+				continue;
 			}
-			$res  = wp_remote_request(
-				$base . '/api/v1/stores/' . rawurlencode( $store ) . '/webhooks/' . rawurlencode( (string) $record['id'] ),
-				array( 'method' => 'PUT', 'headers' => $headers, 'timeout' => 20, 'body' => wp_json_encode( $body ) )
-			);
-			$code = is_wp_error( $res ) ? 0 : (int) wp_remote_retrieve_response_code( $res );
-			$text = is_wp_error( $res ) ? '' : (string) wp_remote_retrieve_body( $res );
-			$msg  = json_decode( $text, true );
-			$msg  = is_array( $msg ) && is_string( $msg['message'] ?? null ) ? $msg['message'] : '';
-			if ( $code >= 200 && $code < 300 ) {
-				$record['url']    = $url;
-				$all[ $provider ] = $record;
-				update_option( $core->webhook_key(), $all, false );
-				unset( $move[ $i ] );
-				coinsnap_bitcoin_crowdfunding_log( 'error', 'webhook moved to the new address', '', sprintf( 'provider=%s status=%d', $provider, $code ) );
-			} elseif ( ( $btcpay && 404 === $code ) || ( ! $btcpay && 400 === $code && "Webhook doesn't exist" === $msg ) ) {
-				unset( $move[ $i ] ); // The provider no longer has it: the Registrar creates a new one.
-				coinsnap_bitcoin_crowdfunding_log( 'error', 'old webhook not found at the provider', '', sprintf( 'provider=%s status=%d', $provider, $code ) );
-			} else {
-				set_transient( self::MOVE_WAIT, 1, HOUR_IN_SECONDS );
-				$safe = ( '' !== $key && false !== strpos( $text, $key ) ) || false !== strpos( $text, (string) ( $record['secret'] ?? "\0" ) ) ? 'refused' : mb_substr( sanitize_text_field( $msg ), 0, 200 );
-				coinsnap_bitcoin_crowdfunding_log( 'error', 'webhook move failed', '', sprintf( 'provider=%s status=%d message=%s', $provider, $code, '' !== $safe ? $safe : '-' ) );
+
+			// Its secret is unknown here, or our webhook now has another id: the 1.2.1 webhook is deleted.
+			list( $code, $text, $json ) = $api( 'DELETE', '/' . rawurlencode( $old_id ) );
+			if ( 404 === $code || ( $code >= 200 && $code < 300 ) || ( ! $btcpay && 400 === $code && "Webhook doesn't exist" === ( $json['message'] ?? '' ) ) ) {
+				unset( $move[ $provider ] );
+				coinsnap_bitcoin_crowdfunding_log( 'error', 'old webhook deleted (not named by the saved record)', '', sprintf( 'provider=%s status=%d', $provider, $code ) );
+				continue;
 			}
+			$error = $fail( $code, $text, $json, 'delete' );
 		}
-		$move = array_values( $move );
-		array() === $move ? delete_option( self::MOVE_OPTION ) : update_option( self::MOVE_OPTION, $move, false );
+		if ( '' !== $error ) {
+			set_transient( self::MOVE_WAIT, 1, HOUR_IN_SECONDS );
+			update_option( self::MOVE_ERROR, $error, false );
+		}
+		if ( array() === $move ) {
+			delete_option( self::MOVE_OPTION );
+			delete_option( self::MOVE_ERROR );
+		} else {
+			update_option( self::MOVE_OPTION, $move, false );
+		}
 	}
 }
