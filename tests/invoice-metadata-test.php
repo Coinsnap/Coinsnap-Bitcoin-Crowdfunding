@@ -44,7 +44,8 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 		if ( 0 !== strpos( $url, 'https://btc.test' ) ) {
 			$meta['orderId'] = $body['orderId'] ?? 'CS-20261119-0001'; // Coinsnap copies the top-level orderId into metadata.
 		}
-		$GLOBALS['t_invoices'][ $id ] = array( 'id' => $id, 'status' => 'New', 'additionalStatus' => 'None', 'amount' => (string) $body['amount'], 'currency' => $body['currency'], 'metadata' => $meta, 'createdAt' => time(), 'checkoutLink' => 'https://pay.test/i/' . $id );
+		// Coinsnap also reports the amount in the invoice currency (invoiceAmount), as its API does.
+		$GLOBALS['t_invoices'][ $id ] = array( 'id' => $id, 'status' => 'New', 'additionalStatus' => 'None', 'amount' => (string) $body['amount'], 'invoiceAmount' => $body['amount'], 'currency' => $body['currency'], 'metadata' => $meta, 'createdAt' => time(), 'checkoutLink' => 'https://pay.test/i/' . $id );
 		return t_resp( 200, $GLOBALS['t_invoices'][ $id ] );
 	}
 	if ( preg_match( '#/invoices/([A-Za-z0-9]+)/payment-methods$#', $url ) ) {
@@ -56,15 +57,15 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	return new WP_Error( 'http_request_failed', 'offline test' );
 }, 10, 3 );
 
-// Settings and webhook secret for this run only.
+// Settings and webhook secret for this run only (coinsnap-core's key names and webhook record since the move to core).
 add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_options', function () {
 	return array(
-		'provider' => $GLOBALS['t_provider'], 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1',
-		'btcpay_url' => 'https://btc.test', 'btcpay_api_key' => 'test-key', 'btcpay_store_id' => 'STORE2',
+		'payment_provider' => $GLOBALS['t_provider'], 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1',
+		'btcpay_host' => 'https://btc.test', 'btcpay_api_key' => 'test-key', 'btcpay_store_id' => 'STORE2',
 	);
 } );
-add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook_secrets', function () {
-	return array( 'coinsnap:STORE1' => array( 'secret' => 'test-secret-coinsnap', 'webhook_id' => 'wh' ), 'btcpay:STORE2' => array( 'secret' => 'test-secret-btcpay', 'webhook_id' => 'wh' ) );
+add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook', function () {
+	return array( 'coinsnap' => array( 'id' => 'wh', 'secret' => 'test-secret-coinsnap', 'url' => '', 'store_id' => 'STORE1' ), 'btcpay' => array( 'id' => 'wh', 'secret' => 'test-secret-btcpay', 'url' => '', 'store_id' => 'STORE2' ) );
 } );
 
 // Delete what the test made, whatever happens.
@@ -72,6 +73,8 @@ register_shutdown_function( function () {
 	global $wpdb;
 	foreach ( $GLOBALS['t_created']['invoices'] as $inv ) {
 		$wpdb->delete( $wpdb->prefix . 'crowdfunding_payments', array( 'payment_id' => $inv ) );
+		$wpdb->delete( $wpdb->prefix . 'coinsnap_crowdfunding_payments', array( 'payment_invoice_id' => $inv ) );
+		delete_option( 'coinsnap_core_inv_' . md5( 'coinsnap_bitcoin_crowdfunding_options|' . $inv ) );
 		foreach ( get_posts( array( 'post_type' => 'coinsnap-cf-donors', 'post_status' => 'any', 'meta_key' => '_coinsnap_bitcoin_crowdfunding_payment_id', 'meta_value' => $inv, 'fields' => 'ids' ) ) as $p ) {
 			wp_delete_post( $p, true );
 		}
@@ -115,7 +118,10 @@ foreach ( array( 'coinsnap', 'btcpay' ) as $provider ) {
 
 	$sent = is_array( $GLOBALS['t_sent'] ) ? $GLOBALS['t_sent'] : array();
 	$m    = $sent['metadata'] ?? array();
-	t_ok( "$provider: orderId top level and in metadata", 1 === preg_match( '/^CRFN_[0-9a-f]{16}$/', (string) ( $sent['orderId'] ?? '' ) ) && ( $m['orderId'] ?? '' ) === $sent['orderId'] );
+	// Coinsnap: top level and metadata, the same value. BTCPay (decision D4): metadata.orderId only, where BTCPay reads it.
+	$order_id = 'btcpay' === $provider ? (string) ( $m['orderId'] ?? '' ) : (string) ( $sent['orderId'] ?? '' );
+	t_ok( "$provider: orderId top level and in metadata", 1 === preg_match( '/^CRFN_[0-9a-f]{16}$/', $order_id ) && ( $m['orderId'] ?? '' ) === $order_id
+		&& ( 'btcpay' === $provider ? ! isset( $sent['orderId'] ) : true ) );
 	t_ok( "$provider: matching keys unchanged", (string) $cf_id === ( $m['crowdfunding_id'] ?? null ) && 'Bitcoin Crowdfunding' === ( $m['type'] ?? '' )
 		&& 'Donated for Crowdfunding' === ( $m['orderNumber'] ?? '' ) && get_the_title( $cf_id ) === ( $m['crowdfundName'] ?? '' ) );
 	t_ok( "$provider: item fields", 'Crowdfunding: Hackerspace\'s new roof' === ( $m['itemDesc'] ?? '' ) && "crowdfunding-$cf_id" === ( $m['itemCode'] ?? '' )
@@ -126,10 +132,12 @@ foreach ( array( 'coinsnap', 'btcpay' ) as $provider ) {
 		&& 'Main St 1' === ( $m['buyerAddress1'] ?? '' ) && '1010' === ( $m['buyerZip'] ?? '' ) && 'Vienna' === ( $m['buyerCity'] ?? '' )
 		&& 'Austria' === ( $m['buyerCountry'] ?? '' ) && array( 'Company' => 'ACME' ) === ( $m['formFields'] ?? null )
 		&& 'Go roof!' === ( $m['buyerMessage'] ?? '' ) && 'Jane' === ( $m['shoutoutName'] ?? '' ) );
-	t_ok( "$provider: top-level buyerEmail", 'jane@example.test' === ( $sent['buyerEmail'] ?? '' ) );
+	// BTCPay (decision D4): the buyer's email is metadata.buyerEmail (checked above), BTCPay has no top-level field.
+	t_ok( "$provider: top-level buyerEmail", 'btcpay' === $provider ? ( 'jane@example.test' === ( $m['buyerEmail'] ?? '' ) && ! isset( $sent['buyerEmail'] ) ) : 'jane@example.test' === ( $sent['buyerEmail'] ?? '' ) );
 	t_ok( "$provider: platform fields", 'wordpress' === ( $m['platform'] ?? '' ) && COINSNAP_BITCOIN_CROWDFUNDING_VERSION === ( $m['pluginVersion'] ?? '' ) && '' !== ( $m['language'] ?? '' ) );
 	t_ok( "$provider: no empty values, no secrets", array() === array_filter( $m, function ( $v ) { return '' === $v || null === $v; } ) && false === strpos( wp_json_encode( $sent ), 'test-key' ) );
-	t_ok( "$provider: amount 5000 SATS", 5000 === ( $sent['amount'] ?? 0 ) && 'SATS' === ( $sent['currency'] ?? '' ) );
+	// BTCPay (decision D4): the same amount as a decimal string, the type BTCPay documents.
+	t_ok( "$provider: amount 5000 SATS", ( 'btcpay' === $provider ? '5000' : 5000 ) === ( $sent['amount'] ?? 0 ) && 'SATS' === ( $sent['currency'] ?? '' ) );
 
 	// Settled webhook, signed with this plugin's secret: matched by invoice ID and metadata.crowdfunding_id.
 	$GLOBALS['t_invoices'][ $inv ]['status'] = 'Settled';

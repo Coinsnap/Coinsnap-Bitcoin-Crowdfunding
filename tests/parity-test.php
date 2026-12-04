@@ -15,8 +15,10 @@
  *     recorded or printed), and the body;
  *   - the browser JSON: HTTP status and body.
  * Bodies are compared key by key at every depth: every recorded key present with the same value and
- * type; a key that was not recorded fails unless it is in $allowed_new_keys with a reason (the
- * list starts empty). Types: string stays string, number stays number, list stays list. An int and a
+ * type; a key that was not recorded fails unless it is in $allowed_new_keys with a reason. The few
+ * differences the move to coinsnap-core 1.3.0 brings are named one by one in $accepted_changes (exact
+ * difference line, provider, reason; printed as INFO); the recording itself is unchanged.
+ * Types: string stays string, number stays number, list stays list. An int and a
  * float compare equal when their values are equal (7000 == 7000.0); a numeric string never equals a
  * number ("5000" != 5000).
  * Placeholders: volatile values are recorded as <orderId>, <invoiceId>, <crowdfundingId>, <version>,
@@ -66,18 +68,18 @@ $GLOBALS['parity_credentials'] = array(
 );
 
 /**
- * THE ONE PLACE that configures the plugin for a provider. Adapt this function, and only this one,
- * when the settings change (the migration renames 'provider' -> 'payment_provider' and
- * 'btcpay_url' -> 'btcpay_host' inside coinsnap_bitcoin_crowdfunding_options and replaces the
- * webhook-secret option). Settings are supplied through a pre_option filter and never written.
+ * THE ONE PLACE that configures the plugin for a provider. Since the move to coinsnap-core the settings use
+ * core's key names (provider -> payment_provider, btcpay_url -> btcpay_host inside
+ * coinsnap_bitcoin_crowdfunding_options); the webhook secret is not needed to create an invoice. Settings are
+ * supplied through a pre_option filter and never written.
  */
 function parity_configure( string $provider ): void {
 	$c = $GLOBALS['parity_credentials'];
 	$GLOBALS['parity_settings'] = array(
-		'provider'          => $provider,
+		'payment_provider'  => $provider,
 		'coinsnap_store_id' => $c['coinsnap']['store_id'],
 		'coinsnap_api_key'  => $c['coinsnap']['api_key'],
-		'btcpay_url'        => 'https://' . $c['btcpay']['host'],
+		'btcpay_host'       => 'https://' . $c['btcpay']['host'],
 		'btcpay_store_id'   => $c['btcpay']['store_id'],
 		'btcpay_api_key'    => $c['btcpay']['api_key'],
 	);
@@ -104,9 +106,35 @@ if ( 'en_US' !== $p_site_locale ) {
 /*
  * Keys that may be new after the migration: 'path' => 'one-line reason'. Paths: 'body.<dotted path>'
  * for any provider request body (e.g. 'body.metadata.someKey'), 'response.<dotted path>' for the
- * JSON returned to the browser. Starts empty: today every key must match the recording.
+ * JSON returned to the browser.
  */
-$allowed_new_keys = array();
+$allowed_new_keys = array(
+	'body.checkout.defaultPaymentMethod' => 'coinsnap-core 1.3.0 always sends checkout.defaultPaymentMethod = LightningNetwork to Coinsnap (decision D5 in the PR)',
+);
+
+/*
+ * The other differences from the recording that the move to coinsnap-core 1.3.0 brings, each by provider, as an
+ * exact pattern of the difference line this test prints, with its reason (the PR lists each one, before/after).
+ * A matching line is printed as INFO and does not fail; anything else still fails. The recording is unchanged.
+ */
+$accepted_changes = array(
+	'coinsnap' => array(
+		'/^requests\.0\.body\.checkout\.redirectAutomatically: missing \(before true\)$/' =>
+			'D5: core sends Coinsnap only the top-level redirectAutomatically (still true, still sent); checkout.redirectAutomatically is a BTCPay field',
+	),
+	'btcpay'   => array(
+		'/^requests\.1\.body\.orderId: missing \(before "<orderId>"\)$/' =>
+			'D4: BTCPay Greenfield has no top-level orderId; core sends it as metadata.orderId (same value, still checked), where BTCPay reads it',
+		'/^requests\.1\.body\.buyerEmail: missing \(before "[^"]*"\)$/' =>
+			'D4: BTCPay Greenfield has no top-level buyerEmail; metadata.buyerEmail (still sent, same value) is where BTCPay reads it',
+		'/^requests\.1\.body\.redirectAutomatically: missing \(before true\)$/' =>
+			'D4: BTCPay reads checkout.redirectAutomatically (still sent, true); the top-level field is not part of its API',
+		'/^requests\.1\.body\.amount: type changed from number to string \(before (\d+), now "\1"\)$/' =>
+			'D4: core sends the BTCPay amount as a decimal string ("5000"), the type BTCPay Greenfield documents; same value',
+		'/^request [12] \((?:POST|GET) [^)]*\): header Accept not sent$/' =>
+			'D4: core does not send Accept to BTCPay (its answers are JSON without it); Content-Type and Authorization are sent',
+	),
+);
 
 $GLOBALS['p_fail']     = 0;
 $GLOBALS['p_pass']     = 0;
@@ -212,6 +240,9 @@ register_shutdown_function( function () {
 	foreach ( $GLOBALS['p_issued'] as $inv ) {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test cleanup.
 		$wpdb->delete( $wpdb->prefix . 'crowdfunding_payments', array( 'payment_id' => $inv ) );
+		// coinsnap-core's payment row and amount record for the invoice (since the move to core).
+		$wpdb->delete( $wpdb->prefix . 'coinsnap_crowdfunding_payments', array( 'payment_invoice_id' => $inv ) );
+		delete_option( 'coinsnap_core_inv_' . md5( 'coinsnap_bitcoin_crowdfunding_options|' . $inv ) );
 	}
 	foreach ( $GLOBALS['p_created']['posts'] as $p ) {
 		wp_delete_post( $p, true );
@@ -329,6 +360,26 @@ function p_diff( $before, $after, string $path, string $allow_prefix, array $all
 	}
 }
 
+/** The difference lines that are not on the accepted list; the accepted ones are printed as INFO. */
+function p_accepted( array $problems, array $accepted, string $id ): array {
+	$left = array();
+	foreach ( $problems as $line ) {
+		$reason = null;
+		foreach ( $accepted as $re => $why ) {
+			if ( preg_match( $re, $line ) ) {
+				$reason = $why;
+				break;
+			}
+		}
+		if ( null === $reason ) {
+			$left[] = $line;
+		} else {
+			echo "INFO $id: accepted difference: $line -- $reason\n";
+		}
+	}
+	return $left;
+}
+
 /** A request body as recorded: null when empty, the decoded JSON, or the raw text. */
 function p_body( string $raw ) {
 	if ( '' === $raw ) {
@@ -441,6 +492,7 @@ foreach ( $fixture['cases'] as $case ) {
 		}
 		p_diff( $rec['body'], p_body( $r['body'] ), "requests.$i.body", 'body.', $allowed_new_keys, $bind, $conflicts, $problems );
 	}
+	$problems = p_accepted( $problems, $accepted_changes[ $provider ] ?? array(), $id );
 	p_ok( "$id: provider requests have the recorded method, URL path, header names and body (every key, value and type)", array() === $problems, $problems );
 
 	// JSON returned to the browser.

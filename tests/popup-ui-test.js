@@ -134,6 +134,22 @@ const S = '-crowdfunding';
         ok('[5.5] without a rate the estimate is hidden (no "≈ NaN" or "≈ 0")', env.el(P + 'qr-fiat' + S).textContent === '' && env.el(P + 'qr-fiat' + S).style.display === 'none', env.el(P + 'qr-fiat' + S).textContent);
     }
 
+    /* Escape where printed: payment details reach href/src only with the expected scheme (coinsnap-core validates
+       them on the server but does not escape them). */
+    {
+        const evil = Object.assign({}, invoice, { checkoutLink: 'javascript:alert(1)', qrCodes: { lightningQR: 'javascript:alert(2)' } });
+        const env = makeEnv({ fetch: async (url) => (url.includes('/invoice') ? json(200, evil) : json(200, { status: 'pending' })) });
+        env.context.__api.addCrowdfundingPopupListener(P, S, 'Bitcoin Crowdfunding');
+        env.el('coinsnap-bitcoin-crowdfunding-form').dataset.crowdfundingId = '7';
+        env.el(P + 'swap' + S).value = 'SATS';
+        env.el(P + 'amount' + S).value = '2100';
+        paid(env);
+        await env.el(P + 'public-donors-pay' + S).click();
+        ok('[B2, escape where printed] a javascript: checkout link is not put into the page', !env.el(P + 'open-checkout' + S).hasAttribute('href') && env.el(P + 'open-checkout' + S).style.display === 'none');
+        ok('[B2, escape where printed] a javascript: QR address is not used as image source', env.el(P + 'qrCode' + S).src === '');
+        ok('[B2, escape where printed] the Lightning wallet link is still set', env.el(P + 'pay-in-wallet' + S).getAttribute('href') === 'lightning:lnbc21u1test');
+    }
+
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
 })();

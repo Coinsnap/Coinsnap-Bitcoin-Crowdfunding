@@ -3,105 +3,162 @@
  * Webhook registration test, run inside a WordPress with the plugin active:
  *   wp eval-file wp-content/plugins/coinsnap-bitcoin-crowdfunding/tests/webhook-register-test.php
  *
- * Coinsnap answers GET /stores/{id}/webhooks with 400 {"message":"No webhooks found."} when the
- * store has no webhook yet (a new store). That is an empty list: the plugin must go on and create
- * its webhook. Real API errors (401, 5xx, network, any other 400) must still never create one.
- * When the API refuses, its own reason is kept for the admin (plain text, capped) and logged with
- * the HTTP status; the API key and the webhook secret are never logged.
- * The API is faked with pre_http_request; nothing leaves the site. Settings and the webhook
- * secrets are replaced through option filters only (never written).
+ * Since the move to coinsnap-core the webhook is registered by core's Registrar, through the plugin's trigger
+ * Coinsnap_Bitcoin_Crowdfunding::connect_webhook() (what "Connect webhook", saving the settings and the first
+ * admin page after the update call; the capability and nonce checks of those callers are tested over HTTP in
+ * tests/admin-e2e-test.sh). The 18 checks of version 1.2.1 are restated against it (two of them changed with
+ * core, see the comments marked "1.2.1:"), plus the hand-over of the webhook 1.2.1 created.
+ *
+ * Coinsnap answers GET /stores/{id}/webhooks with 400 {"message":"No webhooks found."} when the store has no
+ * webhook yet (a new store). That is an empty list: the webhook must be created. Real API errors (401, 5xx,
+ * network, any other 400) must still never create one. When the API refuses, its reason is kept for the admin
+ * (plain text, capped) and logged with the HTTP status; the API key and the webhook secret are never logged.
+ * The API is faked with pre_http_request; nothing leaves the site. Settings and the webhook record are kept in
+ * memory through option filters (never written).
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$GLOBALS['t_fail']    = 0;
-$GLOBALS['t_secrets'] = array();
-$GLOBALS['t_list']    = array( 400, array( 'message' => 'No webhooks found.' ) );
-$GLOBALS['t_calls']   = array();
-$GLOBALS['t_post']    = null; // null: accept; array( code, body ): refuse
+use CoinsnapCore\Webhook\Registrar;
+
+$GLOBALS['t_fail']   = 0;
+$GLOBALS['t_pass']   = 0;
+$GLOBALS['t_record'] = array();
+$GLOBALS['t_list']   = array( 400, array( 'message' => 'No webhooks found.' ) );
+$GLOBALS['t_calls']  = array();
+$GLOBALS['t_post']   = null; // null: accept; array( code, body ): refuse
+$GLOBALS['t_put']    = null; // null: accept; array( code, body ): refuse
+$GLOBALS['t_prov']   = 'coinsnap';
 function t_ok( $name, $cond ) {
 	echo ( $cond ? 'PASS ' : 'FAIL ' ) . $name . "\n";
-	$GLOBALS['t_fail'] += $cond ? 0 : 1;
+	$GLOBALS[ $cond ? 't_pass' : 't_fail' ]++;
 }
 function t_resp( $code, $body ) {
-	return array( 'response' => array( 'code' => $code, 'message' => '' ), 'body' => wp_json_encode( $body ), 'headers' => new WpOrg\Requests\Utility\CaseInsensitiveDictionary( array() ), 'cookies' => array() );
+	return array( 'response' => array( 'code' => $code, 'message' => '' ), 'body' => is_string( $body ) ? $body : wp_json_encode( $body ), 'headers' => new WpOrg\Requests\Utility\CaseInsensitiveDictionary( array() ), 'cookies' => array() );
 }
 
+const T_KEY = 'wr-key-Z81q';
 add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_options', function () {
-	return array( 'provider' => 'coinsnap', 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1' );
-} );
-// Secrets stay in memory: reads come from the global, writes go to it and never reach the database.
-add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook_secrets', function () {
-	return $GLOBALS['t_secrets'];
-} );
-add_filter( 'pre_update_option_coinsnap_bitcoin_crowdfunding_webhook_secrets', function ( $value, $old ) {
-	$GLOBALS['t_secrets'] = $value;
+	return array( 'payment_provider' => $GLOBALS['t_prov'], 'coinsnap_api_key' => T_KEY, 'coinsnap_store_id' => 'STORE1',
+		'btcpay_host' => 'https://btc.wr.test', 'btcpay_api_key' => T_KEY, 'btcpay_store_id' => 'BSTORE', 'log_level' => 'info' );
+}, PHP_INT_MAX );
+// The record stays in memory: reads come from the global, writes go to it and never reach the database.
+add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook', function () {
+	return $GLOBALS['t_record'];
+}, PHP_INT_MAX );
+add_filter( 'pre_update_option_coinsnap_bitcoin_crowdfunding_webhook', function ( $value, $old ) {
+	$GLOBALS['t_record'] = is_array( $value ) ? $value : array();
 	return $old;
 }, 10, 2 );
+// The "move the 1.2.1 webhook" marker is a real option (delete_option() runs no hook for an option that is not
+// stored, so it can't be kept in memory): saved here and put back at the end.
+$t_saved_move = get_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', null );
+register_shutdown_function( function () use ( $t_saved_move ) {
+	null === $t_saved_move ? delete_option( 'coinsnap_bitcoin_crowdfunding_webhook_move' ) : update_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', $t_saved_move, false );
+} );
+function t_set_move( array $providers ): void {
+	array() === $providers ? delete_option( 'coinsnap_bitcoin_crowdfunding_webhook_move' ) : update_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', $providers, false );
+}
+function t_move(): array {
+	$m = get_option( 'coinsnap_bitcoin_crowdfunding_webhook_move', array() );
+	return is_array( $m ) ? $m : array();
+}
+t_set_move( array() );
 
-// Fake Coinsnap webhook API, shaped like routes/api/webhook.js.
+// Fake Coinsnap / BTCPay webhook API, shaped like their real answers.
 add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
-	if ( 0 !== strpos( $url, 'https://app.coinsnap.io/api/v1/stores/STORE1/webhooks' ) ) {
+	$btc  = 0 === strpos( $url, 'https://btc.wr.test/api/v1/stores/BSTORE/webhooks' );
+	$base = $btc ? 'https://btc.wr.test/api/v1/stores/BSTORE' : 'https://app.coinsnap.io/api/v1/stores/STORE1';
+	if ( 0 !== strpos( $url, $base . '/webhooks' ) ) {
 		return t_resp( 404, array() );
 	}
-	$method                = strtoupper( $args['method'] ?? 'GET' );
-	$body                  = isset( $args['body'] ) ? json_decode( (string) $args['body'], true ) : null;
-	$GLOBALS['t_calls'][]  = array( $method, substr( $url, strlen( 'https://app.coinsnap.io/api/v1/stores/STORE1' ) ), $body );
+	$method               = strtoupper( $args['method'] ?? 'GET' );
+	$body                 = isset( $args['body'] ) ? json_decode( (string) $args['body'], true ) : null;
+	$GLOBALS['t_calls'][] = array( $method, substr( $url, strlen( $base ) ), $body );
 	if ( 'GET' === $method ) {
+		if ( 'network' === $GLOBALS['t_list'] ) {
+			return new WP_Error( 'http_request_failed', 'cURL error 28: timeout' );
+		}
 		return t_resp( $GLOBALS['t_list'][0], $GLOBALS['t_list'][1] );
 	}
 	if ( 'POST' === $method && null !== $GLOBALS['t_post'] ) {
 		return t_resp( $GLOBALS['t_post'][0], $GLOBALS['t_post'][1] );
 	}
 	if ( 'POST' === $method ) {
-		return t_resp( 200, array( 'id' => '101', 'secret' => $body['secret'], 'url' => $body['url'], 'events' => $body['events'] ) );
+		return t_resp( 200, array( 'id' => '101', 'secret' => $body['secret'] ?? '', 'url' => $body['url'], 'events' => $body['events'] ?? null ) );
 	}
-	return t_resp( 200, array( 'id' => '55', 'enabled' => 1, 'url' => $body['url'], 'events' => $body['events'] ) );
-}, 10, 3 );
+	if ( 'PUT' === $method && null !== $GLOBALS['t_put'] ) {
+		return t_resp( $GLOBALS['t_put'][0], $GLOBALS['t_put'][1] );
+	}
+	if ( 'DELETE' === $method ) {
+		return t_resp( 200, null );
+	}
+	return t_resp( 200, array( 'id' => '55', 'enabled' => 1, 'url' => $body['url'] ?? '', 'events' => $body['events'] ?? null ) );
+}, PHP_INT_MAX, 3 );
 
-// The failure reason is a transient and the log goes to a file of its own: both put back at the end.
-$t_saved_error = get_transient( 'coinsnap_bitcoin_crowdfunding_webhook_error' );
-$t_log         = tempnam( sys_get_temp_dir(), 'cflog' );
-$t_old_log     = ini_set( 'error_log', $t_log );
-register_shutdown_function( function () use ( $t_saved_error, $t_log, $t_old_log ) {
-	false === $t_saved_error ? delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_error' ) : set_transient( 'coinsnap_bitcoin_crowdfunding_webhook_error', $t_saved_error, DAY_IN_SECONDS );
-	ini_set( 'error_log', (string) $t_old_log );
-	@unlink( $t_log );
+// The reason and the back-off are transients, the log is core's file: all put back or read from the end.
+$core     = coinsnap_bitcoin_crowdfunding_core();
+$t_log    = coinsnap_bitcoin_crowdfunding_logger()->get_log_file_path();
+$t_offset = is_file( $t_log ) ? filesize( $t_log ) : 0;
+$t_log_now = function () use ( $t_log, &$t_offset ) {
+	clearstatcache();
+	$text     = is_file( $t_log ) ? (string) file_get_contents( $t_log, false, null, $t_offset ) : '';
+	$t_offset = is_file( $t_log ) ? filesize( $t_log ) : 0;
+	return $text;
+};
+register_shutdown_function( function () use ( $core ) {
+	delete_transient( $core->get( 'menu_slug' ) . '_webhook_error' );
+	delete_transient( Registrar::backoff_key( $core ) );
+	delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' );
 } );
 
-$sec = 'Coinsnap_Bitcoin_Crowdfunding_Security';
-$url = $sec::webhook_url();
+$url    = Registrar::url( $core, 'coinsnap' );
 $writes = function () {
 	return array_values( array_filter( $GLOBALS['t_calls'], function ( $c ) { return 'GET' !== $c[0]; } ) );
 };
+$connect = function () {
+	return Coinsnap_Bitcoin_Crowdfunding::connect_webhook( true ); // as "Connect webhook" calls it
+};
+$secret = function ( $p = 'coinsnap' ) {
+	return (string) ( $GLOBALS['t_record'][ $p ]['secret'] ?? '' );
+};
 
 // 1. New store: Coinsnap says 400 "No webhooks found." -> create the webhook.
-$ok = $sec::register_webhook();
-$w  = $writes();
-t_ok( 'new store (400 No webhooks found.): webhook is registered', true === $ok );
+$r = $connect();
+$w = $writes();
+t_ok( 'new store (400 No webhooks found.): webhook is registered', true === $r['ok'] && Registrar::is_connected( $core ) );
 t_ok( 'new store: one POST /webhooks with this site URL and the Settled event',
-	1 === count( $w ) && 'POST' === $w[0][0] && '/webhooks' === $w[0][1] && $url === ( $w[0][2]['url'] ?? '' ) && array( 'Settled' ) === ( $w[0][2]['events'] ?? null ) );
+	1 === count( $w ) && 'POST' === $w[0][0] && '/webhooks' === $w[0][1] && $url === ( $w[0][2]['url'] ?? '' ) && array( 'Settled' ) === ( $w[0][2]['events'] ?? null )
+	&& 0 === strpos( $url, rtrim( home_url( '/' ), '/' ) ) && '/coinsnap-bitcoin-crowdfunding/v1/webhook/coinsnap' === substr( $url, -strlen( '/coinsnap-bitcoin-crowdfunding/v1/webhook/coinsnap' ) ) );
 t_ok( 'new store: the secret sent is the secret stored, status reads connected',
-	1 === count( $w ) && '' !== $sec::get_secret( $sec::config() ) && $sec::get_secret( $sec::config() ) === ( $w[0][2]['secret'] ?? null ) );
+	1 === count( $w ) && '' !== $secret() && $secret() === ( $w[0][2]['secret'] ?? null ) && 'STORE1' === ( $GLOBALS['t_record']['coinsnap']['store_id'] ?? '' ) );
 
 // 2. API errors are still not "no webhook".
-foreach ( array( array( 401, array( 'message' => 'Unauthorized' ) ), array( 400, array( 'message' => 'Store ID is required.' ) ), array( 500, array( 'error' => 'x' ) ), array( 429, array( 'message' => 'Too many' ) ), array( 200, 'not a list' ) ) as $case ) {
-	$GLOBALS['t_secrets'] = array();
-	$GLOBALS['t_calls']   = array();
-	$GLOBALS['t_list']    = $case;
-	$ok                   = $sec::register_webhook();
-	t_ok( 'list answers ' . $case[0] . ( 200 === $case[0] ? ' without a list' : '' ) . ': nothing created, not connected',
-		false === $ok && array() === $writes() && '' === $sec::get_secret( $sec::config() ) );
+foreach ( array( array( 401, array( 'message' => 'Unauthorized' ) ), array( 400, array( 'message' => 'Store ID is required.' ) ), array( 500, array( 'error' => 'x' ) ), array( 429, array( 'message' => 'Too many' ) ), array( 200, 'not a list' ), 'network' ) as $case ) {
+	$GLOBALS['t_record'] = array();
+	$GLOBALS['t_calls']  = array();
+	$GLOBALS['t_list']   = $case;
+	$r                   = $connect();
+	$label = 'network' === $case ? 'a network error' : $case[0] . ( 200 === $case[0] ? ' without a list' : '' );
+	t_ok( "list answers $label: nothing created, not connected",
+		false === $r['ok'] && array() === $writes() && '' === $secret() && ! Registrar::is_connected( $core ) );
 }
 
-// 3. The webhook is already there: update it, don't create a second one.
-$GLOBALS['t_secrets'] = array();
-$GLOBALS['t_calls']   = array();
-$GLOBALS['t_list']    = array( 200, array( array( 'id' => '55', 'enabled' => 1, 'url' => $url, 'events' => array( 'Settled' ) ) ) );
-$ok                   = $sec::register_webhook();
-$w                    = $writes();
-t_ok( 'existing webhook: updated with PUT /webhooks/55, no POST', true === $ok && 1 === count( $w ) && 'PUT' === $w[0][0] && '/webhooks/55' === $w[0][1] );
+// 3. The webhook is already there. With the record that names it: nothing is written.
+$GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '55', 'secret' => 'kept-secret', 'url' => $url, 'store_id' => 'STORE1' ) );
+$GLOBALS['t_calls']  = array();
+$GLOBALS['t_list']   = array( 200, array( array( 'id' => '55', 'enabled' => 1, 'url' => $url, 'events' => array( 'Settled' ) ) ) );
+$r = $connect();
+t_ok( 'existing webhook named by the saved record: no write, the secret is kept', true === $r['ok'] && array() === $writes() && 'kept-secret' === $secret() );
+// 1.2.1: updated it with PUT /webhooks/55 and a new secret. Core never sends a secret in a PUT (guide 6.15: the
+// secret is in the create reply only): a webhook of ours without a usable record is deleted, then one is created.
+$GLOBALS['t_record'] = array();
+$GLOBALS['t_calls']  = array();
+$r = $connect();
+$w = $writes();
+t_ok( 'existing webhook of ours without a saved secret: replaced (DELETE /webhooks/55, then one POST), never two of ours left',
+	true === $r['ok'] && 2 === count( $w ) && array( 'DELETE', '/webhooks/55' ) === array( $w[0][0], $w[0][1] ) && 'POST' === $w[1][0] && '' !== $secret() );
 
 // 4. The API refuses the webhook: its reason is kept for the admin and logged, secrets are not.
 $refusals = array(
@@ -109,38 +166,117 @@ $refusals = array(
 	array( 403, array( 'message' => 'This store has reached its webhook limit. Please contact support to raise it.' ), 'This store has reached its webhook limit. Please contact support to raise it.' ),
 	array( 400, array( 'errors' => array( array( 'message' => "Webhook couldn't be created." ) ) ), "Webhook couldn't be created." ),
 	array( 400, array( 'message' => '<script>alert(1)</script><b>Bad</b> ' . str_repeat( 'x', 400 ) ), null ),
-	array( 502, 'gateway down', 'HTTP 502' ),
+	// 1.2.1: "HTTP 502". Core gives a fixed reason for a reply without a message.
+	array( 502, 'gateway down', 'API unavailable' ),
 );
 foreach ( $refusals as $i => $case ) {
-	$GLOBALS['t_secrets'] = array();
-	$GLOBALS['t_calls']   = array();
-	$GLOBALS['t_list']    = array( 400, array( 'message' => 'No webhooks found.' ) );
-	$GLOBALS['t_post']    = array( $case[0], $case[1] );
-	file_put_contents( $t_log, '' );
-	$ok     = $sec::register_webhook();
-	$reason = method_exists( $sec, 'webhook_error' ) ? $sec::webhook_error() : null;
+	$GLOBALS['t_record'] = array();
+	$GLOBALS['t_calls']  = array();
+	$GLOBALS['t_list']   = array( 400, array( 'message' => 'No webhooks found.' ) );
+	$GLOBALS['t_post']   = array( $case[0], $case[1] );
+	$t_log_now();
+	$r      = $connect();
+	$reason = Registrar::last_error( $core );
 	$w      = $writes();
-	$log    = (string) file_get_contents( $t_log );
+	$log    = $t_log_now();
 	if ( null !== $case[2] ) {
-		t_ok( "refused with {$case[0]}: not connected, the admin gets \"{$case[2]}\"", false === $ok && '' === $sec::get_secret( $sec::config() ) && $case[2] === $reason );
+		t_ok( "refused with {$case[0]}: not connected, the admin gets \"{$case[2]}\"", false === $r['ok'] && '' === $secret() && $case[2] === $reason );
 	} else {
 		t_ok( 'refused with markup and a very long message: plain text, at most 200 characters',
-			false === $ok && is_string( $reason ) && '' !== $reason && mb_strlen( $reason ) <= 200 && false === strpos( $reason, '<' ) );
+			false === $r['ok'] && is_string( $reason ) && '' !== $reason && mb_strlen( $reason ) <= 200 && false === strpos( $reason, '<' ) );
 	}
 	if ( 0 === $i ) {
 		t_ok( 'refusal is logged with the HTTP status and the reason', false !== strpos( $log, 'status=400' ) && false !== strpos( $log, 'Webhook URL must be a valid HTTPS URL.' ) );
-		t_ok( 'the log has neither the API key nor the webhook secret', false === strpos( $log, 'test-key' ) && isset( $w[0][2]['secret'] ) && false === strpos( $log, $w[0][2]['secret'] ) );
+		t_ok( 'the log has neither the API key nor the webhook secret', false === strpos( $log, T_KEY ) && isset( $w[0][2]['secret'] ) && false === strpos( $log, $w[0][2]['secret'] ) );
 	}
 }
-$GLOBALS['t_secrets'] = array();
-$GLOBALS['t_list']    = array( 403, array( 'message' => 'Forbidden for this key' ) );
-$GLOBALS['t_post']    = null;
-$sec::register_webhook();
-t_ok( 'a refused list call keeps its reason too', method_exists( $sec, 'webhook_error' ) && 'Forbidden for this key' === $sec::webhook_error() );
+$GLOBALS['t_record'] = array();
+$GLOBALS['t_list']   = array( 403, array( 'message' => 'Forbidden for this store' ) );
+$GLOBALS['t_post']   = null;
+$t_log_now();
+$connect();
+$log = $t_log_now();
+// 1.2.1: the admin saw "Forbidden for this store". Core gives "API unavailable" for a list it cannot read and logs the
+// provider's message with the HTTP status (Registrar::ensure(), "webhook list failed").
+t_ok( 'a refused list call keeps a reason too (core: "API unavailable"; the provider\'s message and status in the log)',
+	'API unavailable' === Registrar::last_error( $core ) && false !== strpos( $log, 'status=403' ) && false !== strpos( $log, 'Forbidden for this store' ) );
 $GLOBALS['t_list'] = array( 400, array( 'message' => 'No webhooks found.' ) );
-t_ok( 'a later success clears the reason', true === $sec::register_webhook() && '' === $sec::webhook_error() );
+t_ok( 'a later success clears the reason', true === $connect()['ok'] && '' === Registrar::last_error( $core ) );
+
+// 5. Core's back-off (guide 6.15: changes are limited per day): a call that is not an administrator's own click
+// asks nothing for 5 minutes after a refusal.
+$GLOBALS['t_record'] = array();
+$GLOBALS['t_post']   = array( 429, array( 'message' => 'Too many webhook URL changes today.' ) );
+$connect();
+$GLOBALS['t_calls'] = array();
+$GLOBALS['t_post']  = null;
+$r = Coinsnap_Bitcoin_Crowdfunding::connect_webhook(); // settings saved, first admin page
+t_ok( '[6.15] after a refusal, an automatic call within 5 minutes asks the provider nothing', false === $r['ok'] && array() === $GLOBALS['t_calls'] );
+$r = $connect();
+t_ok( '[6.15] the administrator\'s "Connect webhook" tries again at once', true === $r['ok'] && 1 === count( $writes() ) );
+
+// 6. The webhook 1.2.1 created points to .../v1/webhook (no provider). It is moved once to core's URL with one PUT,
+// its secret kept; core's Registrar then finds it and writes nothing (Review Focus 2).
+$old_url = rtrim( home_url( '/' ), '/' ) . '/wp-json/coinsnap-bitcoin-crowdfunding/v1/webhook';
+$GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '77', 'secret' => 'secret-of-1.2.1', 'url' => '', 'store_id' => 'STORE1' ) );
+t_set_move( array( 'coinsnap' ) );
+$GLOBALS['t_calls']  = array();
+$GLOBALS['t_list']   = array( 200, array( array( 'id' => '77', 'enabled' => 1, 'url' => $url, 'events' => array( 'Settled' ) ) ) ); // as the fake shows it after the PUT
+delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' );
+$r = $connect();
+$w = $writes();
+t_ok( '[B3, Review Focus 2] the 1.2.1 webhook: one PUT to its id with the new URL and the Settled event, no secret; no POST, no DELETE',
+	true === $r['ok'] && 1 === count( $w ) && 'PUT' === $w[0][0] && '/webhooks/77' === $w[0][1] && $url === ( $w[0][2]['url'] ?? '' ) && array( 'Settled' ) === ( $w[0][2]['events'] ?? null ) && ! isset( $w[0][2]['secret'] ) );
+t_ok( '[B3] its secret is kept, the record names the new URL, the move is done', 'secret-of-1.2.1' === $secret() && $url === ( $GLOBALS['t_record']['coinsnap']['url'] ?? '' ) && array() === t_move() );
+t_ok( '[B3] the old URL is not the new one (the plugin keeps serving it for webhooks on their way)', $old_url !== $url );
+
+// The move refused (e.g. too many URL changes today): nothing is created, the old webhook and secret keep working.
+$GLOBALS['t_record'] = array( 'coinsnap' => array( 'id' => '78', 'secret' => 'secret-of-1.2.1', 'url' => '', 'store_id' => 'STORE1' ) );
+t_set_move( array( 'coinsnap' ) );
+$GLOBALS['t_calls']  = array();
+$GLOBALS['t_put']    = array( 429, array( 'message' => 'Too many webhook URL changes today. Please contact support if you need more.' ) );
+$r = $connect();
+$w = $writes();
+t_ok( '[B3, 6.15] the move refused: no POST, no DELETE, the secret of 1.2.1 stays, still connected, tried again later',
+	1 === count( $w ) && 'PUT' === $w[0][0] && 'secret-of-1.2.1' === $secret() && Registrar::is_connected( $core ) && array( 'coinsnap' ) === t_move() && false !== get_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' ) );
+$GLOBALS['t_calls'] = array();
+Coinsnap_Bitcoin_Crowdfunding::connect_webhook();
+t_ok( '[B3] within the hour an automatic call does not ask again', array() === $GLOBALS['t_calls'] );
+
+// The 1.2.1 webhook no longer exists at Coinsnap: forgotten, and core creates ours.
+$GLOBALS['t_put']   = array( 400, array( 'message' => "Webhook doesn't exist" ) );
+$GLOBALS['t_list']  = array( 400, array( 'message' => 'No webhooks found.' ) );
+$GLOBALS['t_calls'] = array();
+$r = $connect();
+$w = $writes();
+t_ok( '[B3] the 1.2.1 webhook is gone at Coinsnap ("Webhook doesn\'t exist"): one PUT, then core creates one webhook (POST)',
+	true === $r['ok'] && 2 === count( $w ) && 'PUT' === $w[0][0] && 'POST' === $w[1][0] && array() === t_move() && 'secret-of-1.2.1' !== $secret() );
+$GLOBALS['t_put'] = null;
+
+// BTCPay: the same move, with BTCPay's body (authorizedEvents InvoiceSettled), no secret.
+$GLOBALS['t_prov']   = 'btcpay';
+$burl                = Registrar::url( $core, 'btcpay' );
+$GLOBALS['t_record'] = array( 'btcpay' => array( 'id' => 'B9', 'secret' => 'btc-secret-of-1.2.1', 'url' => '', 'store_id' => 'BSTORE' ) );
+t_set_move( array( 'btcpay' ) );
+$GLOBALS['t_calls']  = array();
+$GLOBALS['t_list']   = array( 200, array( array( 'id' => 'B9', 'url' => $burl ) ) );
+delete_transient( 'coinsnap_bitcoin_crowdfunding_webhook_move_wait' );
+$r = $connect();
+$w = $writes();
+t_ok( '[B3] btcpay: one PUT /webhooks/B9 with the new URL and InvoiceSettled, no secret; the secret of 1.2.1 kept',
+	true === $r['ok'] && 1 === count( $w ) && 'PUT' === $w[0][0] && '/webhooks/B9' === $w[0][1] && $burl === ( $w[0][2]['url'] ?? '' )
+	&& array( 'InvoiceSettled' ) === ( $w[0][2]['authorizedEvents']['specificEvents'] ?? null ) && ! isset( $w[0][2]['secret'] ) && 'btc-secret-of-1.2.1' === $secret( 'btcpay' ) );
+// A record for another store than the one in the settings is not moved (it is not this store's webhook).
+$GLOBALS['t_record'] = array( 'btcpay' => array( 'id' => 'B10', 'secret' => 's', 'url' => '', 'store_id' => 'OLDSTORE' ) );
+t_set_move( array( 'btcpay' ) );
+$GLOBALS['t_calls']  = array();
+$GLOBALS['t_list']   = array( 200, array() );
+$connect();
+t_ok( '[B3, 6.4] a 1.2.1 record of another store is never moved; core registers for the store in the settings',
+	array() === array_filter( $GLOBALS['t_calls'], function ( $c ) { return 'PUT' === $c[0]; } ) && array() === t_move() );
 
 echo $GLOBALS['t_fail'] ? $GLOBALS['t_fail'] . " failed\n" : "all passed\n";
+echo $GLOBALS['t_pass'] . ' passed, ' . $GLOBALS['t_fail'] . " failed\n";
 if ( $GLOBALS['t_fail'] ) {
 	exit( 1 );
 }
