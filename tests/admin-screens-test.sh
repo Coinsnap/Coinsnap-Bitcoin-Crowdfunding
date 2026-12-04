@@ -46,6 +46,8 @@ $WP db query "INSERT INTO wp_coinsnap_other_payments (payment_invoice_id, paymen
 page() { curl -s -b "$1" -o "$TMP/$3.html" -w '%{http_code}' "$BASE/wp-admin/admin.php?page=$2"; }
 
 # ------------------------------------------------------------------------------------------ Donations
+# One admin page first: the plugin's once-only webhook check after an update/install may ask the provider then.
+curl -s -b "$ADMIN" -o /dev/null "$BASE/wp-admin/"
 before=$(provider_calls)
 code=$(page "$ADMIN" coinsnap-bitcoin-crowdfunding-donation-list don)
 t '[6.2] an administrator opens Donations at the address of 1.2.1 (coinsnap-core transactions page)' "$(yes_if test "$code" = 200 -a -n "$(grep -o 'All Statuses' "$TMP/don.html")")" "HTTP $code"
@@ -106,7 +108,8 @@ GONE=$($WP eval 'echo (class_exists("Coinsnap_Bitcoin_Crowdfunding_Security") ||
 t "[B4] the plugin's own security class and API-based donation list are gone" "$(yes_if test "$GONE" = gone)"
 # DEBUG_CAT (optional): a command printing the site's wp-content/debug.log (WP_DEBUG_LOG on).
 if [ -n "$DEBUG_CAT" ]; then
-	NOTICES=$($DEBUG_CAT 2>/dev/null | grep -c -i -E 'PHP (Warning|Notice|Deprecated|Fatal)')
+	# WordPress's own update checks (wp_version_check, wp_update_*) fail on a test site without internet: not counted.
+	NOTICES=$($DEBUG_CAT 2>/dev/null | grep -i -E 'PHP (Warning|Notice|Deprecated|Fatal)' | grep -c -v -e wp_version_check -e wp_update_)
 	t '[B4] no PHP warning, notice or deprecation on these pages (from any file)' "$(yes_if test "${NOTICES:-0}" = 0)" "$NOTICES lines in debug.log"
 fi
 

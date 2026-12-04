@@ -29,6 +29,8 @@ $table_exists = function ( string $t ) use ( $wpdb ): bool {
 $ours = array(
 	'coinsnap_bitcoin_crowdfunding_options', 'coinsnap_bitcoin_crowdfunding_webhook_secrets', 'coinsnap_bitcoin_crowdfunding_webhook',
 	'coinsnap_bitcoin_crowdfunding_db_version', 'coinsnap_bitcoin_crowdfunding_security_upgraded_at', 'coinsnap_bitcoin_crowdfunding_rates_last',
+	// Since the move to coinsnap-core: markers of the update (absent on 1.2.1, so nothing to check there).
+	'coinsnap_bitcoin_crowdfunding_webhook_move', 'coinsnap_bitcoin_crowdfunding_webhook_checked', 'coinsnap_bitcoin_crowdfunding_upgrade_cursor',
 );
 $saved = array();
 foreach ( $ours as $o ) {
@@ -97,7 +99,7 @@ foreach ( $saved as $o => $v ) {
 		update_option( $o, $v, 'coinsnap_bitcoin_crowdfunding_options' === $o );
 	}
 }
-delete_option( 'coinsnap_bitcoin_crowdfunding_db_version' );
+delete_option( 'coinsnap_bitcoin_crowdfunding_db_version' ); // the table function below writes '2' only when it is missing
 coinsnap_bitcoin_crowdfunding_create_crowdfunding_payments_table();
 if ( $had_core && class_exists( '\\CoinsnapCore\\Database\\PaymentTable' ) && function_exists( 'coinsnap_bitcoin_crowdfunding_core' ) ) {
 	\CoinsnapCore\Database\PaymentTable::activate( coinsnap_bitcoin_crowdfunding_core() );
