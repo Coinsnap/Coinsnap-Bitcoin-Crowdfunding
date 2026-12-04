@@ -177,7 +177,9 @@ const addCrowdfundingPopupListener = (prefix, sufix, type, redirect) => {
             const isLightning = target.kind === 'lightning';
             const qrLightning = isLightning ? target.text : '';
             const qrBitcoin = res.onchainAddress || '';
-            const checkoutLink = res.checkoutLink || '';
+            const checkoutLink = crowdfundingSafeUrl(res.checkoutLink, ['https://', 'http://']);
+            const walletLink = crowdfundingSafeUrl(target.link, ['lightning:', 'bitcoin:']);
+            const qrImage = crowdfundingSafeUrl(target.qr, ['data:image/', 'https://']);
 
             if (qrBitcoin) {
                 showCrowdfundingElementsById(['btc-wrapper', 'qr-btc-container'], 'flex', prefix, sufix)
@@ -190,14 +192,14 @@ const addCrowdfundingPopupListener = (prefix, sufix, type, redirect) => {
             }
 
             // Hide spinner and show qr code stuff
-            if (target.qr) {
+            if (qrImage) {
                 showCrowdfundingElementById('qrCode', 'block', prefix, sufix);
                 showCrowdfundingElementById('qrCodeBtc', 'block', prefix, sufix);
             } else {
                 hideCrowdfundingElementsById(['qrCode', 'qrCodeBtc'], prefix, sufix);
             }
             showCrowdfundingElementById('qr-summary', 'flex', prefix, sufix);
-            if (target.link) {
+            if (walletLink) {
                 showCrowdfundingElementById('pay-in-wallet', 'flex', prefix, sufix);
             } else {
                 hideCrowdfundingElementById('pay-in-wallet', prefix, sufix);
@@ -216,8 +218,8 @@ const addCrowdfundingPopupListener = (prefix, sufix, type, redirect) => {
             showCrowdfundingElementById('payment-popup', 'flex', prefix, sufix);
             
             // Update actuall data
-            if (target.qr) {
-                document.getElementById(`${prefix}qrCode${sufix}`).src = target.qr;
+            if (qrImage) {
+                document.getElementById(`${prefix}qrCode${sufix}`).src = qrImage;
             } else {
                 document.getElementById(`${prefix}qrCode${sufix}`).removeAttribute('src');
             }
@@ -242,8 +244,8 @@ const addCrowdfundingPopupListener = (prefix, sufix, type, redirect) => {
                 fiatField.style.display = 'none';
             }
             const payInWallet = document.getElementById(`${prefix}pay-in-wallet${sufix}`);
-            if (target.link) {
-                payInWallet.setAttribute('href', target.link);
+            if (walletLink) {
+                payInWallet.setAttribute('href', walletLink);
             } else {
                 payInWallet.removeAttribute('href');
             }

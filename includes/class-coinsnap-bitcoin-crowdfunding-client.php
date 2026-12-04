@@ -157,26 +157,6 @@ class Coinsnap_Bitcoin_Crowdfunding_Client {
         }
     }
     
-    public function getStore($storeURL,$apiKey,$storeId){
-        
-        $url = $storeURL.COINSNAP_API_PATH.COINSNAP_SERVER_PATH.'/' . urlencode($storeId);
-        $headers = ['Accept' => 'application/json','Content-Type' => 'application/json','x-api-key' => $apiKey,'Authorization' => 'token '.$apiKey];
-        $method = 'GET';
-        $response = $this->remoteRequest($method, $url, $headers);
-        
-        if(isset($response['error'])){
-            $result = array('error' => $response['error']);
-            return $result;
-        }
-        
-        if (isset($response['status']) && $response['status'] === 200){
-            return array('code' => $response['status'], 'result' => $response['body']);
-        }
-        else {
-            return ['code' => $response['status'], 'result' => $response['body']];
-        }
-    }
-    
     /**
      * For BTCPay server only
      * @return [int $code, array $result]

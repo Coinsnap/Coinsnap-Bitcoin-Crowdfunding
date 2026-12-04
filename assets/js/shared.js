@@ -89,6 +89,17 @@ const crowdfundingPaymentTarget = (res) => {
 };
 
 /*
+ * A link or image address from the payment provider, used as href or src only with one of these schemes; '' otherwise.
+ * The server (coinsnap-core) already keeps only values of the expected form; this is the check where they are put
+ * into the page (text goes in as textContent).
+ */
+const crowdfundingSafeUrl = (url, schemes) => {
+    const value = (typeof url === 'string') ? url : '';
+    const lower = value.toLowerCase();
+    return schemes.some((scheme) => lower.indexOf(scheme) === 0) ? value : '';
+};
+
+/*
  * The server creates the invoice. The browser sends only the crowdfunding ID,
  * the amount in sats and the donor's form fields; it never sees an API key.
  */
@@ -235,5 +246,5 @@ const showCrowdfundingElementsById = (ids, display, prefix = '', sufix = '') => 
 };
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { crowdfundingPaymentTarget };
+    module.exports = { crowdfundingPaymentTarget, crowdfundingSafeUrl };
 }

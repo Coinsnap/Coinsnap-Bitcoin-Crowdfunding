@@ -1,0 +1,7 @@
+# Left out of the wordpress.org release (as with .gitattributes export-ignore for the GitHub zip).
+/tests
+/docker-evidence
+/.superpowers
+/.git
+/.gitattributes
+/.distignore
