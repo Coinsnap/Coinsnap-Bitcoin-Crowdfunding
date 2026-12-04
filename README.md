@@ -160,6 +160,23 @@ Depending on the merchant setup and supported partner integrations, Bitcoin paym
 
 > **Brand note:** Coinsnap is Bitcoin payment software for merchants and is not the provider of the similarly named coin identifier app "CoinSnap".
 
+## Development
+
+The payment code (Coinsnap and BTCPay Server API, webhook signatures and registration, the settings, Donations and
+Logs screens, the BTCPay "Generate API key" flow) comes from [coinsnap-core](https://github.com/Coinsnap/coinsnap-core),
+installed with Composer and committed in `vendor/coinsnap/coinsnap-core/`, so the plugin works as downloaded. The main
+file includes `vendor/coinsnap/coinsnap-core/coinsnap-core.php` directly (never `vendor/autoload.php`).
+
+To move to a newer core release: change the version in `composer.json`, run `composer update coinsnap/coinsnap-core`,
+commit `composer.lock` and `vendor/`, then run the tests:
+
+- plain PHP: `php tests/core-bundle-test.php --verify`, `php tests/static-checks-test.php`
+- Node: `node tests/payment-target-test.js`, `node tests/popup-ui-test.js`, `node tests/estimate-ui-test.js`
+- in a throwaway WordPress with the plugin active: `wp eval-file wp-content/plugins/coinsnap-bitcoin-crowdfunding/tests/<name>.php`
+  for `parity-test`, `invoice-metadata-test`, `e2e-feedback-test`, `invoice-through-core-test`, `webhook-register-test`,
+  `security-rows-test`, `core-upgrade-test`, `uninstall-test`; over HTTP: `BASE=… WP=… bash tests/admin-e2e-test.sh`
+  and `tests/admin-screens-test.sh` (see each file's header for the site they need)
+
 ## Frequently Asked Questions
 
 ### Can supporters pay with both Lightning and Bitcoin on-chain?
