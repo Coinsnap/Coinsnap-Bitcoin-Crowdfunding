@@ -1,23 +1,7 @@
 (function ($) {
   // Wait until the DOM is fully loaded
   $(document).ready(function () {
-    const $providerSelector = $('#provider');
-    const $coinsnapWrapper = $('#coinsnap-settings-wrapper');
-    const $btcpayWrapper = $('#btcpay-settings-wrapper');
-
-    // API calls and webhook registration happen on the server only.
-    function toggleProviderSettings() {
-      if (!$providerSelector || !$providerSelector.length) {
-        return;
-      }
-      const selectedProvider = $providerSelector.val();
-      $coinsnapWrapper.toggle(selectedProvider === 'coinsnap');
-      $btcpayWrapper.toggle(selectedProvider === 'btcpay');
-    }
-
-    toggleProviderSettings();
-
-    $providerSelector.on('change', toggleProviderSettings);
+    // The settings page is coinsnap-core's (its own script); this one serves the campaign screens.
 
     //  Crownfunding list
     function toggleDonorFields() {
@@ -53,29 +37,6 @@
         
     }
     
-    $('#coinsnap_bitcoin_crowdfunding_btcpay_wizard_button').click(function(e) {
-        e.preventDefault();
-        const host = $('#btcpay_url').val();
-	if (isCrowdfundingValidUrl(host)) {
-            let data = {
-                'action': 'coinsnap_bitcoin_crowdfunding_btcpay_apiurl_handler',
-                'host': host,
-                'apiNonce': coinsnap_bitcoin_crowdfunding_ajax.nonce
-            };
-            
-            $.post(coinsnap_bitcoin_crowdfunding_ajax.ajax_url, data, function(response) {
-                if (response.data.url) {
-                    window.location = response.data.url;
-		}
-            }).fail( function() {
-		alert('Error processing your request. Please make sure to enter a valid BTCPay Server instance URL.')
-            });
-	}
-        else {
-            alert('Please enter a valid url including https:// in the BTCPay Server URL input field.')
-        }
-    });
-    
     if($('.coinsnapConnectionStatus').length){
         
         
@@ -106,22 +67,4 @@
         $('.coinsnap_bitcoin_crowdfunding_amount').attr('step', step);
     }
   
-  function isCrowdfundingValidUrl(serverUrl) {
-        if(serverUrl.indexOf('http') > -1){
-            try {
-                const url = new URL(serverUrl);
-                if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-                    return false;
-                }
-            }
-            catch (e) {
-                return false;
-            }
-            return true;
-        }
-        else {
-            return false;
-        }
-    }
-
 })(jQuery);

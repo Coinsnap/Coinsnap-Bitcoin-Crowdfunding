@@ -11,6 +11,10 @@
  * webhook secret are replaced through pre_option filters only (never written). The rate cache
  * is saved and restored, and everything the test creates is deleted at the end.
  */
+// Run from the command line only (php or wp eval-file); a request over HTTP stops here.
+if ( 'cli' !== PHP_SAPI ) {
+	exit;
+}
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -28,15 +32,15 @@ function t_resp( $code, $body ) {
 	return array( 'response' => array( 'code' => $code, 'message' => '' ), 'body' => wp_json_encode( $body ), 'headers' => new WpOrg\Requests\Utility\CaseInsensitiveDictionary( array() ), 'cookies' => array() );
 }
 
-// Settings and webhook secret for this run only.
+// Settings and webhook secret for this run only (coinsnap-core's key names and webhook record since the move to core).
 add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_options', function () {
 	return array(
-		'provider' => $GLOBALS['t_provider'], 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1',
-		'btcpay_url' => 'https://btc.test', 'btcpay_api_key' => 'test-key', 'btcpay_store_id' => 'STORE2',
+		'payment_provider' => $GLOBALS['t_provider'], 'coinsnap_api_key' => 'test-key', 'coinsnap_store_id' => 'STORE1',
+		'btcpay_host' => 'https://btc.test', 'btcpay_api_key' => 'test-key', 'btcpay_store_id' => 'STORE2',
 	);
 } );
-add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook_secrets', function () {
-	return array( 'coinsnap:STORE1' => array( 'secret' => 'test-secret-coinsnap', 'webhook_id' => 'wh' ), 'btcpay:STORE2' => array( 'secret' => 'test-secret-btcpay', 'webhook_id' => 'wh' ) );
+add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook', function () {
+	return array( 'coinsnap' => array( 'id' => 'wh', 'secret' => 'test-secret-coinsnap', 'url' => '', 'store_id' => 'STORE1' ), 'btcpay' => array( 'id' => 'wh', 'secret' => 'test-secret-btcpay', 'url' => '', 'store_id' => 'STORE2' ) );
 } );
 
 // Save the rate cache; restore it and delete what the test made, whatever happens.
@@ -54,6 +58,8 @@ register_shutdown_function( function () use ( $t_rate_keys, $t_saved ) {
 	}
 	foreach ( $GLOBALS['t_created']['invoices'] as $inv ) {
 		$wpdb->delete( $wpdb->prefix . 'crowdfunding_payments', array( 'payment_id' => $inv ) );
+		$wpdb->delete( $wpdb->prefix . 'coinsnap_crowdfunding_payments', array( 'payment_invoice_id' => $inv ) );
+		delete_option( 'coinsnap_core_inv_' . md5( 'coinsnap_bitcoin_crowdfunding_options|' . $inv ) );
 		delete_transient( 'coinsnap_bitcoin_crowdfunding_poll_' . md5( $inv ) );
 		foreach ( get_posts( array( 'post_type' => 'coinsnap-cf-donors', 'post_status' => 'any', 'meta_key' => '_coinsnap_bitcoin_crowdfunding_payment_id', 'meta_value' => $inv, 'fields' => 'ids' ) ) as $p ) {
 			wp_delete_post( $p, true );
@@ -83,7 +89,8 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 		}
 		$id   = 'inv' . wp_generate_password( 12, false, false );
 		$GLOBALS['t_invoices'][ $id ] = array(
-			'id' => $id, 'status' => 'New', 'additionalStatus' => 'None', 'amount' => (string) $body['amount'], 'currency' => $body['currency'],
+			// Coinsnap also reports the amount in the invoice currency (invoiceAmount), as its API does.
+			'id' => $id, 'status' => 'New', 'additionalStatus' => 'None', 'amount' => (string) $body['amount'], 'invoiceAmount' => $body['amount'], 'currency' => $body['currency'],
 			'metadata' => $body['metadata'] ?? array(), 'createdAt' => time(), 'checkoutLink' => 'https://pay.test/i/' . $id,
 			'lightningInvoice' => '', 'onchainAddress' => 'bc1qtestaddress',
 			'bip21' => 'bitcoin:bc1qtestaddress?amount=' . rtrim( rtrim( sprintf( '%.8F', $body['amount'] / 100000000 ), '0' ), '.' ),

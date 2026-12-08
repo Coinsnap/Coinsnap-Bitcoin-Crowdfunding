@@ -1,6 +1,19 @@
 <?php
 if (!defined('ABSPATH')){ exit; }
 
+use CoinsnapCore\Admin\SettingsPage;
+use CoinsnapCore\Database\PaymentTable;
+use CoinsnapCore\Rest\WebhookHelper;
+use CoinsnapCore\Util\ProviderFactory;
+
+/**
+ * The plugin's REST routes: start a donation, its payment status, and the webhooks.
+ *
+ * Talking to Coinsnap and BTCPay Server, checking webhook signatures, deciding "paid" from the API and the amount
+ * record come from coinsnap-core. The plugin keeps its own checks on top: the invoice must belong to the row's
+ * campaign (metadata.crowdfunding_id) and pay exactly the sats the row asked for, and the donation table
+ * {prefix}crowdfunding_payments stays the ledger (totals, donor posts, shoutouts).
+ */
 class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
 
     public function __construct()
@@ -117,12 +130,14 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
             return new WP_Error('invalid_amount', __('Invalid amount', 'coinsnap-bitcoin-crowdfunding'), ['status' => 400]);
         }
 
-        $cfg = Coinsnap_Bitcoin_Crowdfunding_Security::config();
-        if (!Coinsnap_Bitcoin_Crowdfunding_Security::is_configured($cfg)) {
+        // No payment with a core copy that is too old, or without credentials: nothing is sent anywhere.
+        if (!coinsnap_bitcoin_crowdfunding_core_ok() || !SettingsPage::is_configured(coinsnap_bitcoin_crowdfunding_core())) {
             return new WP_Error('unavailable', 'Unavailable', ['status' => 503]);
         }
+        $core = coinsnap_bitcoin_crowdfunding_core();
+        $provider = coinsnap_bitcoin_crowdfunding_settings()['payment_provider'];
 
-        $min = $this->minimum_sats($cfg);
+        $min = $this->minimum_sats($provider);
         if ($min === null) {
             return new WP_Error('unavailable', 'Unavailable', ['status' => 503]);
         }
@@ -166,22 +181,42 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
         ];
         // Standard invoice fields (BTCPay/Coinsnap names) next to the keys above, which stay as they are.
         $metadata += $this->standard_metadata($crowdfunding_id, $sats, $donor, $public_name, $public_message);
+        // Core adds metadata.form_id (the campaign ID again, as a number); 1.2.1 never sent it. An empty value is
+        // dropped by core, so the metadata stays what 1.2.1 sent (crowdfunding_id and campaignId carry the campaign).
+        $metadata['form_id'] = null;
 
-        $refusal = null;
-        $invoice = Coinsnap_Bitcoin_Crowdfunding_Security::create_invoice($cfg, $sats, $metadata, (string) ($donor['email'] ?? ''), $refusal);
-        if ($invoice === null && $refusal !== null && $refusal !== '') {
-            // The provider's own reason, e.g. the amount is too small for an on-chain payment.
-            return new WP_Error('invoice_refused', esc_html(sprintf(
-                /* translators: %s: reason given by the payment provider */
-                __('The payment provider did not accept this donation: %s', 'coinsnap-bitcoin-crowdfunding'), $refusal)), ['status' => 400]);
+        // Core sends orderId (Coinsnap: top level and metadata.orderId; BTCPay: metadata.orderId), the buyer's email
+        // as top-level buyerEmail on Coinsnap when there is one, drops empty metadata values, records the amount
+        // for the payment check, and returns the payment details (BTCPay: one more request for them).
+        $orderId = 'CRFN_' . bin2hex(random_bytes(8));
+        $invoice = ProviderFactory::create($core, $provider)->create_invoice($crowdfunding_id, $sats, 'SATS', [
+            'order_id'               => $orderId,
+            'redirect_automatically' => true,
+            'with_details'           => true,
+            'metadata'               => $metadata,
+        ]);
+
+        if (($invoice['error'] ?? '') === 'invoice_refused') {
+            $refusal = (string) ($invoice['message'] ?? '');
+            coinsnap_bitcoin_crowdfunding_log('error', 'invoice create failed', '', sprintf('status=%d message=%s', (int) ($invoice['status'] ?? 0), $refusal !== '' ? $refusal : '-'));
+            if ($refusal !== '') {
+                // The provider's own reason, e.g. the amount is too small for an on-chain payment.
+                return new WP_Error('invoice_refused', esc_html(sprintf(
+                    /* translators: %s: reason given by the payment provider */
+                    __('The payment provider did not accept this donation: %s', 'coinsnap-bitcoin-crowdfunding'), $refusal)), ['status' => 400]);
+            }
         }
-        if ($invoice === null) {
+        $invoiceId = (string) ($invoice['invoice_id'] ?? '');
+        if ($invoiceId === '' || !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $invoiceId)) {
+            if (($invoice['error'] ?? '') !== 'invoice_refused') {
+                coinsnap_bitcoin_crowdfunding_log('error', 'invoice create failed', '', 'status=0 message=-');
+            }
             return new WP_Error('unavailable', esc_html__('The payment could not be started. Please try again later.', 'coinsnap-bitcoin-crowdfunding'), ['status' => 503]);
         }
 
         global $wpdb;
-        $wpdb->insert($this->table(), [
-            'payment_id'      => $invoice['id'],
+        $ledger = $wpdb->insert($this->table(), [
+            'payment_id'      => $invoiceId,
             'crowdfunding_id' => (string) $crowdfunding_id,
             'amount'          => $sats,
             'currency'        => 'SATS',
@@ -190,8 +225,56 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
             'donor_data'      => wp_json_encode(['public_donor' => ($collect || $shoutout) ? 1 : 0, 'donor' => $donor]),
             'status'          => 'pending',
         ], ['%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s']);
+        // Core's row: only an invoice with a row there counts as created by this plugin, and core's donations
+        // screen lists it.
+        $name = trim(($donor['first_name'] ?? '') . ' ' . ($donor['last_name'] ?? ''));
+        $coreRow = $wpdb->insert(PaymentTable::table_name($core), [
+            'source_id'          => $crowdfunding_id,
+            'transaction_id'     => $invoiceId,
+            'invoice_number'     => $orderId,
+            'customer_name'      => mb_substr($name !== '' ? $name : $public_name, 0, 190),
+            'customer_email'     => mb_substr((string) ($donor['email'] ?? ''), 0, 190),
+            'amount'             => $sats,
+            'currency'           => 'SATS',
+            'description'        => trim((string) get_post_field('post_title', $crowdfunding_id, 'raw')),
+            'payment_provider'   => $provider,
+            'payment_invoice_id' => $invoiceId,
+            'payment_status'     => 'unpaid',
+            'payment_url'        => Coinsnap_Bitcoin_Crowdfunding_Upgrade::merchant_invoice_url($provider, $invoiceId),
+        ], ['%d', '%s', '%s', '%s', '%s', '%f', '%s', '%s', '%s', '%s', '%s', '%s']);
+        if ($ledger === false || $coreRow === false) {
+            // Without both rows the payment could never be counted: tell the visitor now, not after paying.
+            coinsnap_bitcoin_crowdfunding_log('error', 'donation not stored', $invoiceId);
+            return new WP_Error('unavailable', esc_html__('The payment could not be started. Please try again later.', 'coinsnap-bitcoin-crowdfunding'), ['status' => 503]);
+        }
 
-        return $invoice;
+        return $this->browser_answer($invoiceId, $sats, $provider, (array) ($invoice['details'] ?? []), (string) ($invoice['payment_url'] ?? ''));
+    }
+
+    /**
+     * What the popup gets: the keys 1.2.1 returned, each a string ('' when the provider sent nothing usable).
+     * The values come from core, which keeps only those of the expected form (no quotes, spaces or angle brackets;
+     * links only http(s), lightning: or bitcoin:; QR codes only data:image/ or https://). They go to the browser as
+     * JSON, and the popup puts them into the page only as text, href or src after checking the scheme again.
+     */
+    private function browser_answer(string $invoiceId, int $sats, string $provider, array $details, string $paymentUrl): array
+    {
+        $qr = is_array($details['qrCodes'] ?? null) ? $details['qrCodes'] : [];
+        return [
+            'id'               => $invoiceId,
+            'amount'           => $sats,
+            'checkoutLink'     => (string) ($details['checkoutLink'] ?? $paymentUrl),
+            'lightningInvoice' => (string) ($details['lightningInvoice'] ?? ''),
+            'onchainAddress'   => (string) ($details['onchainAddress'] ?? ''),
+            // BIP21 URI with the amount, for stores without Lightning (a bare address has no amount).
+            'bip21'            => (string) ($details['bip21'] ?? ''),
+            'qrCodes'          => [
+                'lightningQR' => (string) ($qr['lightningQR'] ?? ''),
+                'bip21QR'     => (string) ($qr['bip21QR'] ?? ($qr['bitcoinQR'] ?? '')),
+            ],
+            // A wallet link only from BTCPay's payment methods, as in 1.2.1.
+            'paymentLink'      => $provider === 'btcpay' ? (string) ($details['paymentLink'] ?? '') : '',
+        ];
     }
 
     /**
@@ -239,14 +322,19 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
         ];
     }
 
-    /** Minimum donation in sats for the configured provider, or null if it can't be checked. */
-    private function minimum_sats(array $cfg): ?int
+    /**
+     * Minimum donation in sats for the provider, or null if it can't be checked. BTCPay: the store's payment
+     * methods decide (Lightning: 10 sats; on-chain only: 0.50 EUR, which needs the exchange rate). Coinsnap decides
+     * itself and refuses a too small invoice with its own message.
+     */
+    private function minimum_sats(string $provider): ?int
     {
-        if ($cfg['provider'] !== 'btcpay') {
+        if ($provider !== 'btcpay') {
             return 1;
         }
+        $s = coinsnap_bitcoin_crowdfunding_settings();
         $client = new Coinsnap_Bitcoin_Crowdfunding_Client();
-        $methods = $client->getStorePaymentMethods($cfg['url'], $cfg['api_key'], $cfg['store_id']);
+        $methods = $client->getStorePaymentMethods(rtrim((string) ($s['btcpay_host'] ?? ''), '/'), (string) ($s['btcpay_api_key'] ?? ''), (string) ($s['btcpay_store_id'] ?? ''));
         if (($methods['code'] ?? 0) !== 200) {
             return null;
         }
@@ -262,19 +350,41 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
     }
 
     /* ---------------------------------------------------------------------
-     * Webhook
+     * Webhooks
      * ------------------------------------------------------------------- */
 
+    /**
+     * POST coinsnap-bitcoin-crowdfunding/v1/webhook/coinsnap and /webhook/btcpay (where core's Registrar points the
+     * webhook), and the URL of 1.2.1, /webhook, for webhooks already on their way and until the old webhook is
+     * moved (its provider is the one whose signature header the request carries). Each route checks the signature
+     * with core before anything runs; with a core copy that is too old every webhook gets 503, so the provider
+     * sends it again later.
+     */
     public function register_webhook_endpoint()
     {
-        register_rest_route('coinsnap-bitcoin-crowdfunding/v1', '/webhook', [
-            'methods'  => ['POST'],
-            'callback' => [$this, 'handle_webhook'],
-            'permission_callback' => ['Coinsnap_Bitcoin_Crowdfunding_Security', 'check_webhook_signature'],
-        ]);
+        foreach (['/webhook' => '', '/webhook/coinsnap' => 'coinsnap', '/webhook/btcpay' => 'btcpay'] as $path => $provider) {
+            register_rest_route('coinsnap-bitcoin-crowdfunding/v1', $path, [
+                'methods'  => ['POST'],
+                'callback' => function (WP_REST_Request $request) use ($provider) {
+                    return $this->handle_webhook($request, '' !== $provider ? $provider : self::provider_of($request));
+                },
+                'permission_callback' => function (WP_REST_Request $request) use ($provider) {
+                    if (!coinsnap_bitcoin_crowdfunding_core_ok()) {
+                        return new WP_Error('unavailable', 'Unavailable', ['status' => 503]);
+                    }
+                    return WebhookHelper::check_request(coinsnap_bitcoin_crowdfunding_core(), '' !== $provider ? $provider : self::provider_of($request), $request);
+                },
+            ]);
+        }
     }
 
-    public function handle_webhook(WP_REST_Request $request)
+    /** The old URL serves both providers: BTCPay signs with BTCPay-Sig, Coinsnap with X-Coinsnap-Signature. */
+    private static function provider_of(WP_REST_Request $request): string
+    {
+        return ('' !== (string) $request->get_header('BTCPay-Sig')) ? 'btcpay' : 'coinsnap';
+    }
+
+    public function handle_webhook(WP_REST_Request $request, string $provider = 'coinsnap')
     {
         $data = json_decode($request->get_body(), true);
         $invoiceId = (is_array($data) && is_string($data['invoiceId'] ?? null)) ? $data['invoiceId'] : '';
@@ -283,45 +393,84 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
         }
         $claimsPaid = in_array($data['type'] ?? '', ['Settled', 'InvoiceSettled'], true);
 
-        $result = $this->apply_invoice($invoiceId, $claimsPaid, true);
+        $result = $this->apply_invoice($invoiceId, $claimsPaid, true, $provider);
         return new WP_REST_Response(null, $result === 'retry' ? 503 : 200);
     }
 
+    /** Whether the settings have address, store and key for this provider. */
+    private static function configured(string $provider): bool
+    {
+        $s = SettingsPage::get_settings_for(coinsnap_bitcoin_crowdfunding_core());
+        if ($provider === 'btcpay') {
+            return '' !== (string) $s['btcpay_host'] && '' !== (string) $s['btcpay_store_id'] && '' !== (string) $s['btcpay_api_key'];
+        }
+        return '' !== (string) $s['coinsnap_store_id'] && '' !== (string) $s['coinsnap_api_key'];
+    }
+
     /**
-     * Fetch the invoice from the API and, if it pays the stored row, mark it completed once and
-     * create the donor post. Used by the webhook and by the status check.
+     * Ask core about the invoice and, if it pays the stored row, count the donation once and create the donor
+     * post. Used by the webhook and by the status check.
      *
-     * @param bool $claimsPaid  The webhook said Settled (only for the forged-status log).
-     * @param bool $fromWebhook Webhook call: also accepts invoices from before the upgrade that have
-     *                          no row, and logs. The status check only acts on existing rows, quietly.
+     * Paid = core says paid (Settled, not marked by hand on BTCPay, created by this plugin, the amount and currency
+     * of its amount record) AND the invoice's metadata.crowdfunding_id is the row's campaign AND the invoice pays
+     * exactly the row's sats (the check of 1.2.1, kept) AND core's row moves from unpaid to paid in this call (or
+     * is already paid while the donation row is still pending) AND the donation row moves from pending to completed
+     * in this call. Only then is the donor post created.
+     *
+     * @param bool   $claimsPaid  The webhook said Settled (only for the forged-status log).
+     * @param bool   $fromWebhook Webhook call: also accepts invoices from before the upgrade that have
+     *                            no row, and logs. The status check only acts on existing rows, quietly.
+     * @param string $provider    'coinsnap' or 'btcpay'; '' for the provider the donation was started with.
      * @return string 'paid', 'retry' (API unavailable) or 'ignored'
      */
-    private function apply_invoice(string $invoiceId, bool $claimsPaid, bool $fromWebhook = false): string
+    private function apply_invoice(string $invoiceId, bool $claimsPaid, bool $fromWebhook = false, string $provider = ''): string
     {
         $log = static function (string $level, string $reason) use ($fromWebhook, $invoiceId): void {
             if ($fromWebhook) {
-                Coinsnap_Bitcoin_Crowdfunding_Security::log($level, $reason, $invoiceId);
+                coinsnap_bitcoin_crowdfunding_log($level, $reason, $invoiceId);
             }
         };
-        $cfg = Coinsnap_Bitcoin_Crowdfunding_Security::config();
-        if (!Coinsnap_Bitcoin_Crowdfunding_Security::is_configured($cfg)) {
+        if (!coinsnap_bitcoin_crowdfunding_core_ok()) {
             return 'retry';
         }
-        try {
-            $invoice = Coinsnap_Bitcoin_Crowdfunding_Security::fetch_invoice($cfg, $invoiceId);
-        } catch (RuntimeException $e) {
+        global $wpdb;
+        $core = coinsnap_bitcoin_crowdfunding_core();
+        $coreTable = PaymentTable::table_name($core);
+        if ($provider === '') {
+            $provider = (string) $wpdb->get_var($wpdb->prepare('SELECT payment_provider FROM %i WHERE payment_invoice_id = %s', $coreTable, $invoiceId));
+            $provider = in_array($provider, ['coinsnap', 'btcpay'], true) ? $provider : coinsnap_bitcoin_crowdfunding_settings()['payment_provider'];
+        }
+        if (!self::configured($provider)) {
+            return 'retry';
+        }
+
+        $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE payment_id = %s", $this->table(), $invoiceId), ARRAY_A);
+        // A donation the upgrade has not copied to core's table yet: copy it now (with its amount record).
+        if ($row && !Coinsnap_Bitcoin_Crowdfunding_Upgrade::ensure_core_row($row, $provider)) {
+            return 'retry';
+        }
+
+        $client = ProviderFactory::create($core, $provider);
+        $status = $client->check_invoice_status($invoiceId);
+        if (!empty($status['retry'])) {
             $log('info', 'retry: API unavailable');
             return 'retry';
         }
-        if ($invoice === null || ($invoice['id'] ?? '') !== $invoiceId) {
+        $invoice = is_array($status['metadata'] ?? null) ? $status['metadata'] : [];
+        if (($status['status'] ?? '') === 'error' || ($invoice['id'] ?? '') !== $invoiceId) {
             $log('info', 'unknown invoice');
             return 'ignored';
         }
 
-        global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE payment_id = %s", $this->table(), $invoiceId), ARRAY_A);
         if (!$row && $fromWebhook) {
-            $row = $this->legacy_row($invoice);
+            $row = $this->legacy_row($invoice, $provider);
+            if ($row) {
+                $status = $client->check_invoice_status($invoiceId); // now with this plugin's rows and amount record
+                if (!empty($status['retry'])) {
+                    $log('info', 'retry: API unavailable');
+                    return 'retry';
+                }
+            }
         }
         $metaId = (string) ($invoice['metadata']['crowdfunding_id'] ?? '');
         if (!$row || $metaId !== (string) $row['crowdfunding_id']) {
@@ -329,15 +478,33 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
             return 'ignored';
         }
 
-        if (!Coinsnap_Bitcoin_Crowdfunding_Security::invoice_pays($invoice, (int) $row['amount'], (string) $row['currency'], $cfg['provider'] === 'btcpay')) {
+        // Already counted (a replay, a retry, or a donation completed before the update whose amount record is gone):
+        // nothing to do, and not a forged status.
+        if ((string) $row['status'] === 'completed') {
+            $log('info', 'already processed');
+            return 'paid';
+        }
+
+        if (empty($status['paid']) || !self::invoice_pays($invoice, (int) $row['amount'], (string) $row['currency'], $provider === 'btcpay')) {
             $forged = $claimsPaid && ($invoice['additionalStatus'] ?? '') !== 'Marked';
             $log($forged ? 'security' : 'info',
                 $forged ? 'forged status' : 'status ' . preg_replace('/[^A-Za-z]/', '', (string) ($invoice['status'] ?? '?')));
             return 'ignored';
         }
 
-        // Act once, and only move pending -> completed. A webhook and a status check racing on
-        // the same invoice can't both get through.
+        // Act once. Core's row: unpaid (or failed) -> paid, in one statement. A paid core row with a pending
+        // donation row (a request that stopped between the two updates) is finished below. Any other core status
+        // (refunded) is not counted and not reported as paid: 1.2.1 had no such state, and its status route
+        // answered "completed" only for a completed donation.
+        if (!PaymentTable::mark_paid_once($core, $invoiceId)) {
+            $coreStatus = (string) $wpdb->get_var($wpdb->prepare('SELECT payment_status FROM %i WHERE payment_invoice_id = %s', $coreTable, $invoiceId));
+            if ('paid' !== $coreStatus) {
+                $log('info', 'not counted: payment ' . preg_replace('/[^a-z]/', '', $coreStatus));
+                return 'ignored';
+            }
+        }
+        // The donation row only moves pending -> completed, in one statement: a webhook and a status check racing
+        // on the same invoice can't both get through.
         $updated = $wpdb->query($wpdb->prepare(
             "UPDATE %i SET status = 'completed' WHERE payment_id = %s AND status = 'pending'",
             $this->table(), $invoiceId
@@ -352,14 +519,37 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
     }
 
     /**
-     * Invoices created by the browser before this version have no row. They are
-     * accepted only during a short window after the upgrade (6.7), with values
-     * read from the API's answer.
+     * Paid only if Settled, not marked by hand, the same currency, and the amount the plugin recorded when it
+     * created the invoice. Invoices are in SATS. (The check of 1.2.1, kept next to core's: core compares Coinsnap's
+     * invoiceAmount, this one the sats in `amount`; both must agree.)
      */
-    private function legacy_row(array $invoice): ?array
+    public static function invoice_pays(array $invoice, int $expectedSats, string $currency, bool $isBtcpay): bool
     {
-        $upgradedAt = (int) get_option(Coinsnap_Bitcoin_Crowdfunding_Security::UPGRADED_AT, 0);
-        if ($upgradedAt <= 0 || time() > $upgradedAt + Coinsnap_Bitcoin_Crowdfunding_Security::LEGACY_WINDOW) {
+        if ($expectedSats <= 0 || ($invoice['status'] ?? '') !== 'Settled') {
+            return false;
+        }
+        if ($isBtcpay && ($invoice['additionalStatus'] ?? '') === 'Marked') {
+            return false;
+        }
+        if (strtoupper((string) ($invoice['currency'] ?? '')) !== strtoupper($currency) || strtoupper($currency) !== 'SATS') {
+            return false;
+        }
+        $paid = (string) ($invoice['amount'] ?? '');
+        if (!preg_match('/^\d+(?:\.0+)?$/', $paid)) {
+            return false;
+        }
+        return (int) $paid === $expectedSats;
+    }
+
+    /**
+     * Invoices created by the browser before version 1.2.0 have no row. They are accepted only during a short
+     * window after the upgrade (6.7), with values read from the API's answer; the row, core's row and core's
+     * amount record are made from that answer.
+     */
+    private function legacy_row(array $invoice, string $provider): ?array
+    {
+        $upgradedAt = (int) get_option(Coinsnap_Bitcoin_Crowdfunding_Upgrade::UPGRADED_AT, 0);
+        if ($upgradedAt <= 0 || time() > $upgradedAt + Coinsnap_Bitcoin_Crowdfunding_Upgrade::LEGACY_WINDOW) {
             return null;
         }
         $meta = is_array($invoice['metadata'] ?? null) ? $invoice['metadata'] : [];
@@ -392,7 +582,11 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
             mb_substr(sanitize_text_field((string) ($meta['message'] ?? '')), 0, 511),
             wp_json_encode(['public_donor' => $donor ? 1 : 0, 'donor' => $donor])
         ));
-        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE payment_id = %s", $this->table(), (string) $invoice['id']), ARRAY_A);
+        $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE payment_id = %s", $this->table(), (string) $invoice['id']), ARRAY_A);
+        if (!$row || !Coinsnap_Bitcoin_Crowdfunding_Upgrade::ensure_core_row($row, $provider)) {
+            return null;
+        }
+        return $row;
     }
 
     /** Donor details come from the row the server stored, never from the webhook body. */
