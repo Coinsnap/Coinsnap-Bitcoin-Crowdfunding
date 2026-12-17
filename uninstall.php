@@ -81,5 +81,9 @@ if (is_dir($coinsnap_bitcoin_crowdfunding_logs) && !is_link($coinsnap_bitcoin_cr
             wp_delete_file($coinsnap_bitcoin_crowdfunding_file);
         }
     }
-    @rmdir($coinsnap_bitcoin_crowdfunding_logs); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- left when it holds other files.
+    // Not recursive: the folder is left when it still holds other files.
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    if (WP_Filesystem() && isset($GLOBALS['wp_filesystem'])) {
+        $GLOBALS['wp_filesystem']->rmdir($coinsnap_bitcoin_crowdfunding_logs);
+    }
 }

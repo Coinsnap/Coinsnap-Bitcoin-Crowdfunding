@@ -8,7 +8,6 @@
  * Author URI:         https://coinsnap.io/
  * Text Domain:        coinsnap-bitcoin-crowdfunding
  * Domain Path:         /languages
- * Tested up to:        6.9
  * License:             GPL2
  * License URI:         https://www.gnu.org/licenses/gpl-2.0.html
  *
