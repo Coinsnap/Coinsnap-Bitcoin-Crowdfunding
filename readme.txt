@@ -2,7 +2,7 @@
 
 Contributors: coinsnap
 Tags: bitcoin, lightning, crowdfunding, fundraising, btcpay
-Tested up to: 6.9.4
+Tested up to: 7.2
 Requires PHP: 8.0
 Stable tag: 1.2.1
 License: GPL2
