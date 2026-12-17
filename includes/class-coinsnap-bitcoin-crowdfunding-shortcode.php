@@ -40,7 +40,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shortcode
         
         $title = get_the_title($crowdfunding_id);
         $options_general = get_option('coinsnap_bitcoin_crowdfunding_options');
-        $theme_class = $options_general['theme'] === 'dark' ? 'dark-theme' : 'light-theme';
+        $theme_class = (is_array($options_general) && ($options_general['theme'] ?? '') === 'dark') ? 'dark-theme' : 'light-theme';
         $description = get_post_meta($crowdfunding_id, '_coinsnap_bitcoin_crowdfunding_description', true);
         $amount = get_post_meta($crowdfunding_id, '_coinsnap_bitcoin_crowdfunding_amount', true);
         $public_donors = get_post_meta($crowdfunding_id, '_coinsnap_bitcoin_crowdfunding_collect_donor_info', true);

@@ -24,7 +24,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shoutouts_List
 
         $options_general = get_option('coinsnap_bitcoin_crowdfunding_options');
 
-        $theme_class = $options_general['theme'] === 'dark' ? 'coinsnap-bitcoin-crowdfunding-dark-theme' : 'coinsnap-bitcoin-crowdfunding-light-theme';
+        $theme_class = (is_array($options_general) && ($options_general['theme'] ?? '') === 'dark') ? 'coinsnap-bitcoin-crowdfunding-dark-theme' : 'coinsnap-bitcoin-crowdfunding-light-theme';
         $active = get_post_meta($crowdfunding_id, '_coinsnap_bitcoin_crowdfundings_shoutout', true);
         //error_log('Active: ' . $active);
         global $wpdb;
