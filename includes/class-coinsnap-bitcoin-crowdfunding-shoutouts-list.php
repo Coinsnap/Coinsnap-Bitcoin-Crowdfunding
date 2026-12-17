@@ -100,7 +100,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shoutouts_List
     ?>
         <div class="coinsnap-bitcoin-crowdfunding-shoutout <?php echo esc_attr($theme); ?> <?php echo $highlight ? 'highlight-shoutout' : ''; ?>">
             <div class="coinsnap-bitcoin-crowdfunding-shoutout-top">
-                <?php echo esc_html($name); ?>
+                <span class="coinsnap-bitcoin-crowdfunding-shoutout-name"><?php echo esc_html($name); ?></span>
                 <div class="coinsnap-bitcoin-crowdfunding-shoutout-top-right">
                     <div class="coinsnap-bitcoin-crowdfunding-shoutout-top-right-amount <?php echo $highlight ? 'highlight' : ''; ?>"> <?php echo esc_html($amount); ?></div>
                     <div class="coinsnap-bitcoin-crowdfunding-shoutout-top-right-days"> <?php echo esc_html($daysAgo); ?></div>
@@ -137,7 +137,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shoutouts_List
     ?>
         <div class="coinsnap-bitcoin-crowdfunding-shoutout <?php echo esc_attr($theme); ?> <?php echo $highlight ? 'highlight-shoutout' : ''; ?>">
             <div class="coinsnap-bitcoin-crowdfunding-shoutout-top">
-                <?php echo esc_html($name); ?>
+                <span class="coinsnap-bitcoin-crowdfunding-shoutout-name"><?php echo esc_html($name); ?></span>
                 <div class="coinsnap-bitcoin-crowdfunding-shoutout-top-right">
                     <div class="coinsnap-bitcoin-crowdfunding-shoutout-top-right-amount <?php echo $highlight ? 'highlight' : ''; ?>"> <?php echo esc_html($amount); ?></div>
                     <div class="coinsnap-bitcoin-crowdfunding-shoutout-top-right-days"> <?php echo esc_html($daysAgo); ?></div>
