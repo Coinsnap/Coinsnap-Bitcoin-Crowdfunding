@@ -214,7 +214,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Settings
         if (coinsnap_bitcoin_crowdfunding_core_ok()) {
             return false;
         }
-        echo '<div class="wrap"><h1>' . esc_html__('Bitcoin Crowdfunding', 'coinsnap-bitcoin-crowdfunding') . '</h1><p>'
+        echo '<div class="wrap"><h1>' . esc_html__('Coinsnap Crowdfunding', 'coinsnap-bitcoin-crowdfunding') . '</h1><p>'
             . esc_html__('This page needs a newer Coinsnap payment library than the one running on this site. See the notice above.', 'coinsnap-bitcoin-crowdfunding')
             . '</p></div>';
         return true;

@@ -1,9 +1,9 @@
 <?php
 /*
- * Plugin Name:        Coinsnap Bitcoin Crowdfunding
+ * Plugin Name:        Coinsnap Crowdfunding
  * Plugin URI:         https://coinsnap.io/wp-plugins/wp-bitcoin-crowdfunding/
  * Description:        Easy Bitcoin crowdfundings on a WordPress website
- * Version:            1.2.1
+ * Version:            1.2.2
  * Author:             Coinsnap
  * Author URI:         https://coinsnap.io/
  * Text Domain:        coinsnap-bitcoin-crowdfunding
@@ -26,7 +26,7 @@ if ( ! defined( 'COINSNAP_BITCOIN_CROWDFUNDING_REFERRAL_CODE' ) ) {
     define( 'COINSNAP_BITCOIN_CROWDFUNDING_REFERRAL_CODE', 'D2SXIW' );
 }
 if ( ! defined( 'COINSNAP_BITCOIN_CROWDFUNDING_VERSION' ) ) {
-    define( 'COINSNAP_BITCOIN_CROWDFUNDING_VERSION', '1.2.1' );
+    define( 'COINSNAP_BITCOIN_CROWDFUNDING_VERSION', '1.2.2' );
 }
 if ( ! defined( 'COINSNAP_BITCOIN_CROWDFUNDING_PHP_VERSION' ) ) {
     define( 'COINSNAP_BITCOIN_CROWDFUNDING_PHP_VERSION', '8.0' );
@@ -241,7 +241,7 @@ class Coinsnap_Bitcoin_Crowdfunding
             $running = function_exists('coinsnap_core_active') ? (string) coinsnap_core_active()['version'] : '';
             echo '<div class="notice notice-error"><p>' . esc_html(sprintf(
                 /* translators: %s: version of the Coinsnap payment library that runs on the site */
-                __('Bitcoin Crowdfunding takes no donations: the Coinsnap payment library running on this site (version %s) is too old. Another Coinsnap plugin loaded it first; update that plugin (see the notice naming it) or deactivate it.', 'coinsnap-bitcoin-crowdfunding'),
+                __('Coinsnap Crowdfunding takes no donations: the Coinsnap payment library running on this site (version %s) is too old. Another Coinsnap plugin loaded it first; update that plugin (see the notice naming it) or deactivate it.', 'coinsnap-bitcoin-crowdfunding'),
                 $running !== '' ? $running : '?')) . '</p></div>';
             return;
         }
@@ -252,7 +252,7 @@ class Coinsnap_Bitcoin_Crowdfunding
         $url = wp_nonce_url(admin_url('admin-post.php?action=coinsnap_bitcoin_crowdfunding_register_webhook'), 'coinsnap_bitcoin_crowdfunding_register_webhook');
         $reason = \CoinsnapCore\Webhook\Registrar::last_error($core);
         printf('<div class="notice notice-warning"><p>%s <a class="button" href="%s">%s</a></p>%s</div>',
-            esc_html__('Bitcoin Crowdfunding: donations are not confirmed until the webhook is connected.', 'coinsnap-bitcoin-crowdfunding'),
+            esc_html__('Coinsnap Crowdfunding: donations are not confirmed until the webhook is connected.', 'coinsnap-bitcoin-crowdfunding'),
             esc_url($url),
             esc_html__('Connect webhook', 'coinsnap-bitcoin-crowdfunding'),
             $reason === '' ? '' : '<p>' . esc_html(sprintf(
@@ -355,7 +355,7 @@ class Coinsnap_Bitcoin_Crowdfunding
         if (!coinsnap_bitcoin_crowdfunding_core_ok()) {
             $this->sendJsonResponse([
                 'result' => false,
-                'message' => __('Coinsnap Bitcoin Crowdfunding: the Coinsnap payment library on this site is too old; no donations are taken.', 'coinsnap-bitcoin-crowdfunding'),
+                'message' => __('Coinsnap Crowdfunding: the Coinsnap payment library on this site is too old; no donations are taken.', 'coinsnap-bitcoin-crowdfunding'),
             ]);
         }
 
@@ -387,7 +387,7 @@ class Coinsnap_Bitcoin_Crowdfunding
         catch (\Throwable $e) {
             $this->sendJsonResponse([
                 'result' => false,
-                'message' => __('Coinsnap Bitcoin Crowdfunding: API connection is not established', 'coinsnap-bitcoin-crowdfunding')
+                'message' => __('Coinsnap Crowdfunding: API connection is not established', 'coinsnap-bitcoin-crowdfunding')
             ]);
         }
 
@@ -399,11 +399,11 @@ class Coinsnap_Bitcoin_Crowdfunding
         }
 
         $_message_disconnected = ($_provider !== 'btcpay')?
-            __('Coinsnap Bitcoin Crowdfunding: Coinsnap server is disconnected', 'coinsnap-bitcoin-crowdfunding') :
-            __('Coinsnap Bitcoin Crowdfunding: BTCPay server is disconnected', 'coinsnap-bitcoin-crowdfunding');
+            __('Coinsnap Crowdfunding: Coinsnap server is disconnected', 'coinsnap-bitcoin-crowdfunding') :
+            __('Coinsnap Crowdfunding: BTCPay server is disconnected', 'coinsnap-bitcoin-crowdfunding');
         $_message_connected = ($_provider !== 'btcpay')?
-            __('Coinsnap Bitcoin Crowdfunding: Coinsnap server is connected', 'coinsnap-bitcoin-crowdfunding') :
-            __('Coinsnap Bitcoin Crowdfunding: BTCPay server is connected', 'coinsnap-bitcoin-crowdfunding');
+            __('Coinsnap Crowdfunding: Coinsnap server is connected', 'coinsnap-bitcoin-crowdfunding') :
+            __('Coinsnap Crowdfunding: BTCPay server is connected', 'coinsnap-bitcoin-crowdfunding');
 
         $response = ['result' => false,'message' => $_message_disconnected];
 
@@ -425,7 +425,7 @@ class Coinsnap_Bitcoin_Crowdfunding
             $response = ['result' => $hasWebhook,'message' => $_message_connected.' ('.$connectionData.'). '.$webhookText];
         }
         catch (\Throwable $e) {
-            $response['message'] =  __('Coinsnap Bitcoin Crowdfunding: API connection is not established', 'coinsnap-bitcoin-crowdfunding');
+            $response['message'] =  __('Coinsnap Crowdfunding: API connection is not established', 'coinsnap-bitcoin-crowdfunding');
         }
 
         $this->sendJsonResponse($response);

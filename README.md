@@ -1,8 +1,8 @@
-# Coinsnap Bitcoin Crowdfunding for WordPress
+# Coinsnap Crowdfunding for WordPress
 
 **Bitcoin crowdfunding plugin for WordPress — create funding campaigns and collect Bitcoin and Lightning contributions with Coinsnap or your own BTCPay Server.**
 
-Coinsnap Bitcoin Crowdfunding lets WordPress site owners create goal-based Bitcoin crowdfunding campaigns directly on their own website.
+Coinsnap Crowdfunding lets WordPress site owners create goal-based Bitcoin crowdfunding campaigns directly on their own website.
 
 It is designed for personal projects, group collections, gifts, events, trips, community initiatives and other shared funding goals. Supporters can contribute with **Bitcoin via Lightning or on-chain**, while campaign owners keep control of their WordPress content, campaign data and payment destination.
 
@@ -42,7 +42,7 @@ For settlement with Coinsnap, you can use a compatible Bitcoin or Lightning wall
 
 ## Typical use cases
 
-Coinsnap Bitcoin Crowdfunding can be used for:
+Coinsnap Crowdfunding can be used for:
 
 - wedding or birthday gifts
 - group trips and shared expenses
@@ -56,7 +56,7 @@ Coinsnap Bitcoin Crowdfunding can be used for:
 ## How it works
 
 1. Install and activate the plugin.
-2. Open **Coinsnap Bitcoin Crowdfunding → Settings**.
+2. Open **Coinsnap Crowdfunding → Settings**.
 3. Connect **Coinsnap** or your own **BTCPay Server**.
 4. Choose a light or dark form theme.
 5. Create a new crowdfunding campaign.
@@ -132,9 +132,9 @@ Depending on the merchant setup and supported partner integrations, Bitcoin paym
 ### Install from WordPress.org
 
 1. In WordPress, go to **Plugins → Add New**.
-2. Search for **Coinsnap Bitcoin Crowdfunding**.
+2. Search for **Coinsnap Crowdfunding**.
 3. Click **Install Now** and activate the plugin.
-4. Open **Coinsnap Bitcoin Crowdfunding → Settings**.
+4. Open **Coinsnap Crowdfunding → Settings**.
 5. Connect Coinsnap or BTCPay Server.
 6. Create a crowdfunding campaign.
 7. Copy the campaign shortcode to a page or post.
@@ -149,8 +149,8 @@ Depending on the merchant setup and supported partner integrations, Bitcoin paym
 
 ## Resources
 
-- [Coinsnap Bitcoin Crowdfunding product page](https://coinsnap.io/wp-plugins/wp-bitcoin-crowdfunding/)
-- [Bitcoin Crowdfunding User Guide](https://coinsnap.io/user-guides/wp-bitcoin-crowdfunding-user-guide/)
+- [Coinsnap Crowdfunding product page](https://coinsnap.io/wp-plugins/wp-bitcoin-crowdfunding/)
+- [Coinsnap Crowdfunding User Guide](https://coinsnap.io/user-guides/wp-bitcoin-crowdfunding-user-guide/)
 - [WordPress Plugin Directory](https://wordpress.org/plugins/coinsnap-bitcoin-crowdfunding/)
 - [Demo](https://crowdfunding.coinsnap.org/)
 - [Coinsnap Wallet](https://coinsnap.io/wallet/)

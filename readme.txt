@@ -1,10 +1,10 @@
-=== Coinsnap Bitcoin Crowdfunding ===
+=== Coinsnap Crowdfunding ===
 
 Contributors: coinsnap
 Tags: bitcoin, lightning, crowdfunding, fundraising, btcpay
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPL2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Create Bitcoin crowdfunding campaigns on WordPress and collect Lightning or on-c
 
 = Bitcoin crowdfunding directly on your WordPress website =
 
-Coinsnap Bitcoin Crowdfunding lets you create goal-based crowdfunding campaigns directly on WordPress.
+Coinsnap Crowdfunding lets you create goal-based crowdfunding campaigns directly on WordPress.
 
 It is designed for personal projects, group collections, gifts, events, trips, community initiatives and other shared funding goals. Supporters can contribute with **Bitcoin via Lightning or on-chain** while you keep control of your WordPress content, campaign data and payment destination.
 
@@ -55,7 +55,7 @@ Use the plugin for:
 = How it works =
 
 1. Install and activate the plugin.
-2. Open **Coinsnap Bitcoin Crowdfunding → Settings**.
+2. Open **Coinsnap Crowdfunding → Settings**.
 3. Connect Coinsnap or your own BTCPay Server.
 4. Choose the form theme.
 5. Create a crowdfunding campaign.
@@ -126,9 +126,9 @@ Depending on the merchant setup and supported partner integrations, Bitcoin paym
 == Installation ==
 
 1. In WordPress, go to **Plugins → Add New**.
-2. Search for **Coinsnap Bitcoin Crowdfunding**.
+2. Search for **Coinsnap Crowdfunding**.
 3. Click **Install Now** and activate the plugin.
-4. Go to **Coinsnap Bitcoin Crowdfunding → Settings**.
+4. Go to **Coinsnap Crowdfunding → Settings**.
 5. Select Coinsnap or BTCPay Server and connect the payment provider.
 6. Go to **Crowdfundings** and create a campaign.
 7. Configure the funding goal, currency, contribution amounts and optional donor fields.
@@ -183,7 +183,7 @@ No. Coinsnap follows a non-custodial / self-custody approach and does not hold m
 
 == Screenshots ==
 
-1. Install Coinsnap Bitcoin Crowdfunding from the WordPress Plugin Directory
+1. Install Coinsnap Crowdfunding from the WordPress Plugin Directory
 2. Coinsnap payment-provider settings
 3. BTCPay Server payment-provider settings
 4. Crowdfunding campaigns list
@@ -231,3 +231,10 @@ No. Coinsnap follows a non-custodial / self-custody approach and does not hold m
 * Fixed: Exchange rates are cached for 10 minutes. When the rates service is unavailable, the last known rates are used, amounts in SATS still work, and readable messages are shown.
 * Fixed: The Donate button could stay disabled when PHP notices were displayed on the site.
 * Fixed: An unexpected error during the connection check now gives "API connection is not established" instead of a critical error page.
+
+= 1.2.2 :: 2026-12-17 =
+* Update: The plugin is now called "Coinsnap Crowdfunding" and has a new icon in the WordPress menu. All Coinsnap plugins are listed together in the menu.
+* Update: Payments, settings and the webhook now run on the shared Coinsnap payment library that all Coinsnap plugins use.
+* Fix: The shoutout list and the payment window are styled correctly.
+* Fix: A PHP warning on sites where the theme setting was never saved.
+* Fix: Issues reported by the WordPress Plugin Check are resolved.
