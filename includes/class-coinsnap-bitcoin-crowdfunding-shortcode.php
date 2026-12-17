@@ -36,8 +36,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shortcode
             return '<p>Invalid or missing poll ID.</p>';
         }
         
-        $client = new Coinsnap_Bitcoin_Crowdfunding_Client();
-        $coinsnapCurrencies = $client->getCurrencies();
+        $coinsnapCurrencies = \CoinsnapCore\Util\ExchangeRates::get_currencies();
         
         $title = get_the_title($crowdfunding_id);
         $options_general = get_option('coinsnap_bitcoin_crowdfunding_options');
@@ -121,8 +120,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shortcode
             </div>
             <?php
             if ($percentage < 100) {
-                $client = new Coinsnap_Bitcoin_Crowdfunding_Client();
-                $rates = $client->loadExchangeRates();
+                $rates = \CoinsnapCore\Util\ExchangeRates::load_rates();
             ?>
                 <div class="crowdfunding-payment-form">
                     <div class="crowdfunding-pay-title-wrapper">

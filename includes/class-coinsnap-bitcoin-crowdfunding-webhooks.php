@@ -333,8 +333,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
             return 1;
         }
         $s = coinsnap_bitcoin_crowdfunding_settings();
-        $client = new Coinsnap_Bitcoin_Crowdfunding_Client();
-        $methods = $client->getStorePaymentMethods(rtrim((string) ($s['btcpay_host'] ?? ''), '/'), (string) ($s['btcpay_api_key'] ?? ''), (string) ($s['btcpay_store_id'] ?? ''));
+        $methods = \CoinsnapCore\Admin\AjaxHandlers::get_store_payment_methods(rtrim((string) ($s['btcpay_host'] ?? ''), '/'), (string) ($s['btcpay_api_key'] ?? ''), (string) ($s['btcpay_store_id'] ?? ''));
         if (($methods['code'] ?? 0) !== 200) {
             return null;
         }
@@ -342,7 +341,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Webhooks {
         if ($kind === '') {
             return null;
         }
-        $check = $client->checkPaymentData(0, 'SATS', $kind, 'calculation');
+        $check = coinsnap_bitcoin_crowdfunding_check_payment(0.0, 'SATS', $kind, 'calculation');
         if (empty($check['result'])) {
             return null;
         }

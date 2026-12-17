@@ -46,7 +46,6 @@ if(!defined('COINSNAP_SERVER_PATH')){define( 'COINSNAP_SERVER_PATH', 'stores' );
 // coinsnap_bitcoin_crowdfunding_core(), _core_ok(), _settings(), _logger(), _log(): plugins_loaded or later only.
 require_once plugin_dir_path(__FILE__) . 'includes/core-functions.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-coinsnap-bitcoin-crowdfunding-upgrade.php';
-require_once plugin_dir_path(__FILE__) . 'includes/class-coinsnap-bitcoin-crowdfunding-client.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-coinsnap-bitcoin-crowdfunding-list.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-coinsnap-bitcoin-crowdfunding-public-donors.php';
 require_once plugin_dir_path(__FILE__) . 'includes/class-coinsnap-bitcoin-crowdfunding-settings.php';
@@ -274,7 +273,6 @@ class Coinsnap_Bitcoin_Crowdfunding
             wp_die('Unauthorized!', '', ['response' => 401]);
         }
 
-        $client = new Coinsnap_Bitcoin_Crowdfunding_Client();
         $amount = $this->postString('apiAmount');
         $currency = strtoupper($this->postString('apiCurrency'));
 
@@ -282,17 +280,17 @@ class Coinsnap_Bitcoin_Crowdfunding
             $_provider = $this->getPaymentProvider();
             if($_provider === 'btcpay'){
                 try {
-                    $storePaymentMethods = $client->getStorePaymentMethods($this->getApiUrl(), $this->getApiKey(), $this->getStoreId());
+                    $storePaymentMethods = \CoinsnapCore\Admin\AjaxHandlers::get_store_payment_methods((string) $this->getApiUrl(), (string) $this->getApiKey(), (string) $this->getStoreId());
 
                     if (($storePaymentMethods['code'] ?? 0) !== 200) {
                         $errorMessage = __( 'Error store loading. Wrong or empty Store ID', 'coinsnap-bitcoin-crowdfunding' );
                         $checkInvoice = array('result' => false,'error' => esc_html($errorMessage));
                     }
                     elseif(!empty($storePaymentMethods['result']['lightning'])){
-                        $checkInvoice = $client->checkPaymentData((float)$amount, $currency,'lightning');
+                        $checkInvoice = coinsnap_bitcoin_crowdfunding_check_payment((float) $amount, $currency, 'lightning');
                     }
                     elseif(!empty($storePaymentMethods['result']['onchain'])){
-                        $checkInvoice = $client->checkPaymentData((float)$amount, $currency,'bitcoin');
+                        $checkInvoice = coinsnap_bitcoin_crowdfunding_check_payment((float) $amount, $currency, 'bitcoin');
                     }
                     else {
                         $errorMessage = __( 'No payment method is configured on BTCPay server', 'coinsnap-bitcoin-crowdfunding' );
@@ -305,7 +303,7 @@ class Coinsnap_Bitcoin_Crowdfunding
                 }
             }
             else {
-                $checkInvoice = $client->checkPaymentData((float)$amount, $currency);
+                $checkInvoice = coinsnap_bitcoin_crowdfunding_check_payment((float) $amount, $currency);
             }
             $checkInvoice['error'] = $this->amountCheckMessage($checkInvoice, $currency);
         }
@@ -368,23 +366,22 @@ class Coinsnap_Bitcoin_Crowdfunding
 
         $_provider = $this->getPaymentProvider();
         $currency = ('' !== $this->postString('apiPost'))? get_post_meta($this->postString('apiPost'), '_coinsnap_bitcoin_crowdfunding_default_currency', true) : 'EUR';
-        $client = new Coinsnap_Bitcoin_Crowdfunding_Client();
 
         try {
             if($_provider === 'btcpay'){
-                $storePaymentMethods = $client->getStorePaymentMethods($this->getApiUrl(), $this->getApiKey(), $this->getStoreId());
+                $storePaymentMethods = \CoinsnapCore\Admin\AjaxHandlers::get_store_payment_methods((string) $this->getApiUrl(), (string) $this->getApiKey(), (string) $this->getStoreId());
 
                 if (($storePaymentMethods['code'] ?? 0) === 200) {
                     if($storePaymentMethods['result']['onchain'] && !$storePaymentMethods['result']['lightning']){
-                        $checkInvoice = $client->checkPaymentData(0,$currency,'bitcoin','calculation');
+                        $checkInvoice = coinsnap_bitcoin_crowdfunding_check_payment(0.0, (string) $currency, 'bitcoin', 'calculation');
                     }
                     elseif($storePaymentMethods['result']['lightning']){
-                        $checkInvoice = $client->checkPaymentData(0,$currency,'lightning','calculation');
+                        $checkInvoice = coinsnap_bitcoin_crowdfunding_check_payment(0.0, (string) $currency, 'lightning', 'calculation');
                     }
                 }
             }
             else {
-                $checkInvoice = $client->checkPaymentData(0,$currency,'coinsnap','calculation');
+                $checkInvoice = coinsnap_bitcoin_crowdfunding_check_payment(0.0, (string) $currency, 'coinsnap', 'calculation');
             }
         }
         catch (\Throwable $e) {

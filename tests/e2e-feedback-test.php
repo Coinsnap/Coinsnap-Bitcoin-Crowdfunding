@@ -4,7 +4,7 @@
  *   wp eval-file wp-content/plugins/coinsnap-bitcoin-crowdfunding/tests/e2e-feedback-test.php
  *
  * Checks: the invoice answer carries the on-chain BIP21 data and the checkout link; exchange
- * rates are cached and a CoinGecko error doesn't block SATS amounts; the amount check reads its
+ * rates are cached (by coinsnap-core, from Kraken) and a rates error doesn't block SATS amounts; the amount check reads its
  * input without PHP notices and turns error keys into messages; the status check confirms a
  * paid pledge from the API when no webhook arrives.
  * The API is faked with pre_http_request; nothing leaves the site. The plugin's settings and
@@ -44,7 +44,7 @@ add_filter( 'pre_option_coinsnap_bitcoin_crowdfunding_webhook', function () {
 } );
 
 // Save the rate cache; restore it and delete what the test made, whatever happens.
-$t_rate_keys = array( 'option' => 'coinsnap_bitcoin_crowdfunding_rates_last', 'transients' => array( 'coinsnap_bitcoin_crowdfunding_rates', 'coinsnap_bitcoin_crowdfunding_rates_failed' ) );
+$t_rate_keys = array( 'option' => 'coinsnap_core_rates_last', 'transients' => array( 'coinsnap_core_rates', 'coinsnap_core_rates_failed' ) );
 $t_saved     = array( 'option' => get_option( $t_rate_keys['option'], null ) );
 foreach ( $t_rate_keys['transients'] as $k ) {
 	$t_saved[ $k ] = get_transient( $k );
@@ -70,14 +70,14 @@ register_shutdown_function( function () use ( $t_rate_keys, $t_saved ) {
 	}
 } );
 
-// Fake API: CoinGecko, create invoice, get invoice, BTCPay payment methods.
+// Fake API: Kraken (exchange rates), create invoice, get invoice, BTCPay payment methods.
 add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	$method = strtoupper( $args['method'] ?? 'GET' );
-	if ( false !== strpos( $url, 'api.coingecko.com' ) ) {
+	if ( false !== strpos( $url, 'api.kraken.com' ) ) {
 		$GLOBALS['t_calls']['rates']++;
 		return 200 === $GLOBALS['t_rates']
-			? t_resp( 200, array( 'rates' => array( 'btc' => array( 'value' => 1 ), 'eur' => array( 'value' => 50000 ), 'sats' => array( 'value' => 100000000 ) ) ) )
-			: t_resp( $GLOBALS['t_rates'], array( 'status' => array( 'error_code' => 429 ) ) );
+			? t_resp( 200, array( 'error' => array(), 'result' => array( 'XXBTZEUR' => array( 'c' => array( '50000.0', '0.1' ) ), 'XXBTZUSD' => array( 'c' => array( '55000.0', '0.1' ) ) ) ) )
+			: t_resp( $GLOBALS['t_rates'], array( 'error' => array( 'EGeneral:Too many requests' ) ) );
 	}
 	if ( preg_match( '#/payment-methods$#', $url ) && false === strpos( $url, '/invoices/' ) ) {
 		return t_resp( 200, array( array( 'enabled' => true, 'paymentMethodId' => 'BTC-CHAIN' ) ) );
@@ -160,45 +160,60 @@ list( $code, $data ) = t_invoice( $cf_id, 123 );
 t_ok( 'refused invoice: 400 with the provider\'s reason', 400 === $code && false !== strpos( (string) ( $data['message'] ?? '' ), 'dust threshold' ) );
 t_ok( 'refused invoice: no HTML from the provider', false === strpos( (string) ( $data['message'] ?? '' ), '<b>' ) );
 
-/* 2. Exchange rates: cached, last good value on error, no rate needed for SATS. */
-delete_option( 'coinsnap_bitcoin_crowdfunding_rates_last' );
-delete_transient( 'coinsnap_bitcoin_crowdfunding_rates' );
-delete_transient( 'coinsnap_bitcoin_crowdfunding_rates_failed' );
-$client = new Coinsnap_Bitcoin_Crowdfunding_Client();
+/* 2. Exchange rates (coinsnap-core, from Kraken): cached, last good value on error, no rate needed for SATS. */
+$t_rates_of = array( '\\CoinsnapCore\\Util\\ExchangeRates', 'load_rates' );
+delete_option( 'coinsnap_core_rates_last' );
+delete_transient( 'coinsnap_core_rates' );
+delete_transient( 'coinsnap_core_rates_failed' );
 $GLOBALS['t_rates'] = 200;
 $GLOBALS['t_calls']['rates'] = 0;
-$a = $client->loadExchangeRates();
-$b = $client->loadExchangeRates();
+$a = $t_rates_of();
+$b = $t_rates_of();
 t_ok( 'rates: second page load uses the cache', ! empty( $a['result'] ) && ! empty( $b['result'] ) && 1 === $GLOBALS['t_calls']['rates'] );
+t_ok( 'rates: every currency of the form has a rate the page can print (EUR, USD, SATS, BTC; RUB from USD)', 50000.0 === ( $a['data']['eur']['value'] ?? 0 ) && isset( $a['data']['usd'], $a['data']['sats'], $a['data']['btc'], $a['data']['rub'] ) );
 
-delete_transient( 'coinsnap_bitcoin_crowdfunding_rates' ); // cache expired
+delete_transient( 'coinsnap_core_rates' ); // cache expired
 $GLOBALS['t_rates'] = 429;
-$c = $client->loadExchangeRates();
+$c = $t_rates_of();
 t_ok( 'rates: on 429 the last good rates are used', ! empty( $c['result'] ) && 50000 == ( $c['data']['eur']['value'] ?? 0 ) );
-$client->loadExchangeRates();
-t_ok( 'rates: after a 429 CoinGecko is not asked again right away', 2 === $GLOBALS['t_calls']['rates'] );
+$t_rates_of();
+t_ok( 'rates: after a 429 the rates service is not asked again right away', 2 === $GLOBALS['t_calls']['rates'] );
 
-delete_option( 'coinsnap_bitcoin_crowdfunding_rates_last' );
-delete_transient( 'coinsnap_bitcoin_crowdfunding_rates' );
-$d = $client->loadExchangeRates();
-$client->loadExchangeRates();
+delete_option( 'coinsnap_core_rates_last' );
+delete_transient( 'coinsnap_core_rates' );
+$d = $t_rates_of();
+$t_rates_of();
 t_ok( 'rates: no rates at all gives an error key', empty( $d['result'] ) && 'ratesLoadingError' === ( $d['error'] ?? '' ) );
 t_ok( 'rates: failure is cached for a minute', 3 === $GLOBALS['t_calls']['rates'] );
 
-$sats = $client->checkPaymentData( 1000.0, 'SATS' );
+$sats = coinsnap_bitcoin_crowdfunding_check_payment( 1000.0, 'SATS' );
 t_ok( 'SATS amount accepted without rates (Coinsnap)', ! empty( $sats['result'] ) );
-$ln = $client->checkPaymentData( 1000.0, 'SATS', 'lightning' );
-$oc = $client->checkPaymentData( 1000.0, 'SATS', 'bitcoin' );
+$ln = coinsnap_bitcoin_crowdfunding_check_payment( 1000.0, 'SATS', 'lightning' );
+$oc = coinsnap_bitcoin_crowdfunding_check_payment( 1000.0, 'SATS', 'bitcoin' );
 t_ok( 'SATS amount accepted without rates (BTCPay Lightning and on-chain)', ! empty( $ln['result'] ) && ! empty( $oc['result'] ) );
-$eur = $client->checkPaymentData( 10.0, 'EUR' );
-t_ok( 'EUR amount without rates is refused', empty( $eur['result'] ) && 'ratesLoadingError' === ( $eur['error'] ?? '' ) );
+$oc_low = coinsnap_bitcoin_crowdfunding_check_payment( 499.0, 'SATS', 'bitcoin' );
+$oc_min = coinsnap_bitcoin_crowdfunding_check_payment( 0.0, 'SATS', 'bitcoin', 'calculation' );
+t_ok( 'on-chain SATS without rates: the minimum is 500 sats', empty( $oc_low['result'] ) && 'amountError' === ( $oc_low['error'] ?? '' ) && 500.0 === ( $oc_low['min_value'] ?? 0 ) && ! empty( $oc_min['result'] ) && 500.0 === ( $oc_min['min_value'] ?? 0 ) );
+$eur = coinsnap_bitcoin_crowdfunding_check_payment( 10.0, 'EUR' );
+t_ok( 'EUR amount without rates is accepted for Coinsnap (Coinsnap converts the amount itself)', ! empty( $eur['result'] ) );
+$eur_ln = coinsnap_bitcoin_crowdfunding_check_payment( 10.0, 'EUR', 'lightning' );
+$eur_oc = coinsnap_bitcoin_crowdfunding_check_payment( 10.0, 'EUR', 'bitcoin' );
+t_ok( 'EUR amount without rates is refused for BTCPay (Lightning and on-chain)', empty( $eur_ln['result'] ) && 'ratesLoadingError' === ( $eur_ln['error'] ?? '' ) && empty( $eur_oc['result'] ) && 'ratesLoadingError' === ( $eur_oc['error'] ?? '' ) );
+t_ok( 'the plugin has no rates client of its own any more', ! class_exists( 'Coinsnap_Bitcoin_Crowdfunding_Client' ) );
+
+// With rates again: the on-chain minimum is 0.50 EUR in the donor's currency.
+delete_transient( 'coinsnap_core_rates_failed' );
+$GLOBALS['t_rates'] = 200;
+$oc_eur = coinsnap_bitcoin_crowdfunding_check_payment( 0.0, 'EUR', 'bitcoin', 'calculation' );
+$oc_sat = coinsnap_bitcoin_crowdfunding_check_payment( 0.0, 'SATS', 'bitcoin', 'calculation' );
+t_ok( 'on-chain minimum with rates: 0.50 EUR, 1000 sats at 50000 EUR/BTC', ! empty( $oc_eur['result'] ) && 0.5 === (float) $oc_eur['min_value'] && 1000.0 === (float) $oc_sat['min_value'] );
 
 /* 3. Amount check: messages for error keys, no notices while reading the POST. */
 $plugin = ( new ReflectionClass( 'Coinsnap_Bitcoin_Crowdfunding' ) )->newInstanceWithoutConstructor();
 if ( method_exists( 'Coinsnap_Bitcoin_Crowdfunding', 'amountCheckMessage' ) ) {
 	$msg = new ReflectionMethod( 'Coinsnap_Bitcoin_Crowdfunding', 'amountCheckMessage' );
 	$msg->setAccessible( true );
-	$text = $msg->invoke( $plugin, $eur, 'EUR' );
+	$text = $msg->invoke( $plugin, $eur_ln, 'EUR' );
 	t_ok( 'ratesLoadingError shown as a sentence', '' !== $text && false === strpos( $text, 'ratesLoadingError' ) );
 	t_ok( 'success has no error message', '' === $msg->invoke( $plugin, array( 'result' => true, 'rate' => 1 ), 'SATS' ) );
 	t_ok( 'amountError shows the minimum', false !== strpos( $msg->invoke( $plugin, array( 'result' => false, 'error' => 'amountError', 'min_value' => 0.01 ), 'EUR' ), '0.01 EUR' ) );
