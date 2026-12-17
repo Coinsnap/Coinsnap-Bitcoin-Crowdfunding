@@ -152,3 +152,74 @@
   padding: 8px !important;
 
 }
+/* One shoutout in the list: name on the left, amount and age on the right, the message below.
+   (style.css centres .coinsnap-bitcoin-crowdfunding-shoutout for the form; a list row fills its card.) */
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper {
+  gap: 16px;
+  width: 100%;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-shoutout {
+  align-items: stretch;
+  padding: 16px 20px;
+  border: 1px solid #e6e6e6;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  box-sizing: border-box;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-dark-theme {
+  border-color: #555;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-shoutout-top {
+  margin: 0;
+  gap: 12px;
+  padding-bottom: 10px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.coinsnap-bitcoin-crowdfunding-shoutout-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-shoutout-top-right {
+  flex-shrink: 0;
+  gap: 12px;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-shoutout-top-right-amount {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background-color: #fdf0dd;
+  color: #9a5a00;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-shoutout-top-right-amount.highlight {
+  background-color: #f7931a;
+  color: #fff;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-shoutout-top-right-days {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .coinsnap-bitcoin-crowdfunding-shoutout-bottom {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#coinsnap-bitcoin-crowdfunding-shoutouts-wrapper .highlight-shoutout {
+  border: 2px solid #f7931a !important;
+}
