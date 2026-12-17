@@ -27,7 +27,7 @@ if ( ! function_exists( 'coinsnap_bitcoin_crowdfunding_core' ) ) {
 			$url  = plugin_dir_url( COINSNAP_BITCOIN_CROWDFUNDING_FILE );
 			$core = new \CoinsnapCore\PluginInstance(
 				array(
-					'plugin_name'              => 'Bitcoin Crowdfunding',
+					'plugin_name'              => 'Coinsnap Crowdfunding',
 					'option_key'               => 'coinsnap_bitcoin_crowdfunding_options',
 					'webhook_key'              => 'coinsnap_bitcoin_crowdfunding_webhook',
 					'table_suffix'             => 'coinsnap_crowdfunding_payments',

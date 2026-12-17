@@ -34,14 +34,17 @@ class Coinsnap_Bitcoin_Crowdfunding_Settings
 
     function coinsnap_bitcoin_crowdfunding_add_admin_menu(){
 
+        // Menu icon, source in assets/images/menu-icon.svg. WordPress recolours a menu icon by rewriting
+        // double-quoted fill attributes only, so the outline sits in a mask and the painted rect takes the colour.
+        $menu_icon = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgdmlld0JveD0iMCAwIDI0IDI0Ij48bWFzayBpZD0ibSI+PGcgZmlsbD0nbm9uZScgc3Ryb2tlPScjZmZmJyBzdHJva2Utd2lkdGg9JzEuOScgc3Ryb2tlLWxpbmVjYXA9J3JvdW5kJyBzdHJva2UtbGluZWpvaW49J3JvdW5kJz48Y2lyY2xlIGN4PSIxMiIgY3k9IjciIHI9IjMiLz48cGF0aCBkPSJNNi41IDIwdi0yYTUuNSA1LjUgMCAwIDEgMTEgMHYyTTUuNSA1YTIuNSAyLjUgMCAwIDAgMCA1TTE4LjUgNWEyLjUgMi41IDAgMCAxIDAgNU01IDEzYTQgNCAwIDAgMC0zIDR2Mk0xOSAxM2E0IDQgMCAwIDEgMyA0djIiLz48L2c+PC9tYXNrPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2E3YWFhZCIgbWFzaz0idXJsKCNtKSIvPjwvc3ZnPg==';
         add_menu_page(
-            __('Bitcoin Crowdfunding','coinsnap-bitcoin-crowdfunding'),
-            __('Bitcoin Crowdfunding','coinsnap-bitcoin-crowdfunding'),
+            __('Coinsnap Crowdfunding','coinsnap-bitcoin-crowdfunding'),
+            __('Coinsnap Crowdfunding','coinsnap-bitcoin-crowdfunding'),
             'manage_options',
             'coinsnap-bitcoin-crowdfunding',
             [$this, 'render_settings_page'],
-            esc_url(COINSNAP_BITCOIN_CROWDFUNDING_PLUGIN_DIR . 'assets/images/bitcoin.svg'),
-            100
+            $menu_icon,
+            100.04 // One block for all Coinsnap plugins: Paywall .01, Donation .02, Invoice Form .03, Crowdfunding .04, Booking Form .05, Pay-per-comment .06, Voting .07.
         );
 
         add_submenu_page(
@@ -211,7 +214,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Settings
         if (coinsnap_bitcoin_crowdfunding_core_ok()) {
             return false;
         }
-        echo '<div class="wrap"><h1>' . esc_html__('Bitcoin Crowdfunding', 'coinsnap-bitcoin-crowdfunding') . '</h1><p>'
+        echo '<div class="wrap"><h1>' . esc_html__('Coinsnap Crowdfunding', 'coinsnap-bitcoin-crowdfunding') . '</h1><p>'
             . esc_html__('This page needs a newer Coinsnap payment library than the one running on this site. See the notice above.', 'coinsnap-bitcoin-crowdfunding')
             . '</p></div>';
         return true;
