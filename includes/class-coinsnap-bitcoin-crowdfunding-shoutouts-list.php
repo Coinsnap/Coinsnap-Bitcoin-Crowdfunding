@@ -25,7 +25,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shoutouts_List
         $options_general = get_option('coinsnap_bitcoin_crowdfunding_options');
 
         $theme_class = (is_array($options_general) && ($options_general['theme'] ?? '') === 'dark') ? 'coinsnap-bitcoin-crowdfunding-dark-theme' : 'coinsnap-bitcoin-crowdfunding-light-theme';
-        $active = get_post_meta($crowdfunding_id, '_coinsnap_bitcoin_crowdfundings_shoutout', true);
+        $active = get_post_meta($crowdfunding_id, '_coinsnap_bitcoin_crowdfunding_shoutout', true);
         //error_log('Active: ' . $active);
         global $wpdb;
         $table_name = $wpdb->prefix . 'crowdfunding_payments';
@@ -36,6 +36,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Shoutouts_List
             WHERE name IS NOT NULL 
             AND message IS NOT NULL 
             AND name != '' 
+            AND status = 'completed'
             AND crowdfunding_id = %d
             ORDER BY created_at DESC", $table_name, $crowdfunding_id ),
             ARRAY_A
@@ -73,8 +74,8 @@ class Coinsnap_Bitcoin_Crowdfunding_Shoutouts_List
                     <div class="coinsnap-bitcoin-crowdfunding-shoutout <?php echo esc_attr($theme_class); ?>">
                         <div class="shoutout-form-wrapper"
                             style="display: flex;justify-content: center; flex-direction: column; align-items: center; margin: 0">
-                            <h3><?php __('Shoutouts List','coinsnap-bitcoin-crowdfunding');?></h3>
-                            <h4 style="text-align: center;"><?php __('This form is not active','coinsnap-bitcoin-crowdfunding');?></h4>
+                            <h3><?php esc_html_e('Shoutouts List','coinsnap-bitcoin-crowdfunding');?></h3>
+                            <h4 style="text-align: center;"><?php esc_html_e('Shoutouts are not enabled for this campaign','coinsnap-bitcoin-crowdfunding');?></h4>
                         </div>
                     </div>
                 <?php
