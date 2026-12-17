@@ -34,8 +34,8 @@ function t_resp( $code, $body ) {
 // Fake API: rates, BTCPay payment methods, create invoice, get invoice.
 add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	$method = strtoupper( $args['method'] ?? 'GET' );
-	if ( false !== strpos( $url, 'api.coingecko.com' ) ) {
-		return t_resp( 200, array( 'rates' => array( 'btc' => array( 'value' => 1 ), 'eur' => array( 'value' => 50000 ), 'sats' => array( 'value' => 100000000 ) ) ) );
+	if ( false !== strpos( $url, 'api.kraken.com' ) ) {
+		return t_resp( 200, array( 'error' => array(), 'result' => array( 'XXBTZEUR' => array( 'c' => array( '50000.0', '0.1' ) ) ) ) );
 	}
 	if ( preg_match( '#/payment-methods$#', $url ) && false === strpos( $url, '/invoices/' ) ) {
 		return t_resp( 200, array( array( 'enabled' => true, 'paymentMethodId' => 'BTC-LN' ) ) );

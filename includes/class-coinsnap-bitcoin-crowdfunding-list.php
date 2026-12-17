@@ -141,7 +141,6 @@ class Coinsnap_Bitcoin_Crowdfunding_Metabox
     public function render_crowdfundings_metabox($post)
     {
         wp_nonce_field('coinsnap_bitcoin_crowdfunding_nonce', 'coinsnap_bitcoin_crowdfunding_nonce');
-        $client = new Coinsnap_Bitcoin_Crowdfunding_Client();
 
         $description = get_post_meta($post->ID, '_coinsnap_bitcoin_crowdfunding_description', true);
         $amount = get_post_meta($post->ID, '_coinsnap_bitcoin_crowdfunding_amount', true);
@@ -167,7 +166,7 @@ class Coinsnap_Bitcoin_Crowdfunding_Metabox
             $field_values[$field] = get_post_meta($post->ID, '_coinsnap_bitcoin_crowdfunding_' . $field, true);
         }
         
-        $coinsnapCurrencies = $client->getCurrencies();
+        $coinsnapCurrencies = \CoinsnapCore\Util\ExchangeRates::get_currencies();
         if ( empty( $currency ) ) { $currency = 'EUR'; }
 
 ?>

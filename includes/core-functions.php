@@ -130,3 +130,36 @@ if ( ! function_exists( 'coinsnap_bitcoin_crowdfunding_log' ) ) {
 		coinsnap_bitcoin_crowdfunding_logger()->error( sprintf( 'ERROR webhook reason=%s invoice=%s', $reason, '' !== $id ? $id : '-' ) . ( '' !== $detail ? ' ' . $detail : '' ) );
 	}
 }
+
+if ( ! function_exists( 'coinsnap_bitcoin_crowdfunding_check_payment' ) ) {
+	/**
+	 * Check an amount against the minimum of the payment method, or get that minimum (mode 'calculation'):
+	 * coinsnap-core's ExchangeRates::check_payment_data(), with one case of this plugin kept.
+	 *
+	 * The on-chain minimum is 0.50 EUR and needs an exchange rate. An amount in SATS needs none, so when the
+	 * rates cannot be loaded a SATS amount is still checked, against 500 sats (as this plugin always did),
+	 * instead of refusing every on-chain donation while the rates service is down.
+	 *
+	 * @param float  $amount   Amount in $currency (ignored in mode 'calculation').
+	 * @param string $currency Currency code.
+	 * @param string $provider 'coinsnap', or for BTCPay Server the method in use: 'lightning' or 'bitcoin'.
+	 * @param string $mode     'invoice' or 'calculation'.
+	 * @return array { result: bool, error?: string, min_value?: float|string, rate?: float|null }
+	 */
+	function coinsnap_bitcoin_crowdfunding_check_payment( float $amount, string $currency, string $provider = 'coinsnap', string $mode = 'invoice' ): array {
+		$currency = strtoupper( $currency );
+		$check    = \CoinsnapCore\Util\ExchangeRates::check_payment_data( $amount, $currency, $provider, $mode );
+		$no_rates = empty( $check['result'] ) && in_array( $check['error'] ?? '', array( 'ratesLoadingError', 'ratesListError' ), true );
+		if ( ! $no_rates || 'bitcoin' !== $provider || 'SATS' !== $currency ) {
+			return $check;
+		}
+		$min_sats = 500.0;
+		if ( 'calculation' === $mode ) {
+			return array( 'result' => true, 'min_value' => $min_sats, 'rate' => 0.00000001 );
+		}
+		if ( $amount < $min_sats ) {
+			return array( 'result' => false, 'error' => 'amountError', 'min_value' => $min_sats );
+		}
+		return array( 'result' => true, 'rate' => 0.00000001 );
+	}
+}
